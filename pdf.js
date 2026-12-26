@@ -6,7 +6,7 @@ function str(t) {
   let out = '';
   for (const ch of String(t ?? '')) {
     let c = WIN[ch] ?? ch.codePointAt(0);
-    if (c > 255) c = 63; // '?'
+    if (c > 255) { const base = ch.normalize('NFD')[0]; c = base && base.codePointAt(0) <= 255 ? base.codePointAt(0) : 63; } // lettere straniere senza accento (ł→l, ć→c), altrimenti '?'
     const b = String.fromCharCode(c);
     out += (b === '(' || b === ')' || b === '\\') ? '\\' + b : b;
   }

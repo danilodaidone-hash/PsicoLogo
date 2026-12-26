@@ -22,6 +22,7 @@ FILES=(
   "telegram.js"
   "LICENSE"
   "public/index.html"
+  "public/guida.pdf"
   "public/typo/bigshoulders-400.woff"
   "public/typo/bigshoulders-700.woff"
   "public/typo/instrumentsans-400.woff"

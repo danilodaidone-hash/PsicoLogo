@@ -37,7 +37,7 @@ function romeEpoch(date, hhmm) {
   return t;
 }
 
-module.exports = function createTelegram({ db, encrypt, decrypt, log, readDoc, apiBase }) {
+module.exports = function createTelegram({ db, encrypt, decrypt, log, readDoc, apiBase, proforma }) {
   const BASE = (apiBase || 'https://api.telegram.org').replace(/\/$/, '');
   db.exec(`
     CREATE TABLE IF NOT EXISTS tg_links (patient_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, linked INTEGER NOT NULL);
@@ -75,6 +75,18 @@ module.exports = function createTelegram({ db, encrypt, decrypt, log, readDoc, a
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params || {}),
       signal: AbortSignal.timeout(method === 'getUpdates' ? 40000 : 15000),
     });
+    const j = await r.json().catch(() => ({ ok: false, description: 'risposta non valida (HTTP ' + r.status + ')' }));
+    if (!j.ok) throw Object.assign(new Error(j.description || 'errore Telegram'), { code: j.error_code || r.status });
+    return j.result;
+  }
+
+  // invio di un file (multipart): serve per la pre-fattura in PDF
+  async function callFile(method, fields, field, buf, filename, token = getToken()) {
+    if (!token) throw Object.assign(new Error('Bot non configurato'), { code: 0 });
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+    fd.append(field, new Blob([buf], { type: 'application/pdf' }), filename);
+    const r = await fetch(`${BASE}/bot${token}/${method}`, { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
     const j = await r.json().catch(() => ({ ok: false, description: 'risposta non valida (HTTP ' + r.status + ')' }));
     if (!j.ok) throw Object.assign(new Error(j.description || 'errore Telegram'), { code: j.error_code || r.status });
     return j.result;
@@ -356,6 +368,25 @@ module.exports = function createTelegram({ db, encrypt, decrypt, log, readDoc, a
     }
     if (url === '/api/telegram/owner' && method === 'DELETE') { st.delMeta.run('tg_owner_chat'); st.delMeta.run('tg_owner_ts'); st.delCodesFor.run(OWNER); log('telegram_notifiche_scollegate', ip, ''); send(res, 200, { ok: true }); return true; }
     if (m && method === 'DELETE') { st.delLink.run(m[1]); st.delCodesFor.run(m[1]); log('telegram_scollegato', ip, m[1]); send(res, 200, { ok: true }); return true; }
+    if (url === '/api/telegram/proforma' && method === 'POST') {
+      const b = await readJson(req); const data = readDoc() || {};
+      const pf = proforma && proforma(data, b);
+      if (!pf || pf.error) { send(res, 400, { error: (pf && pf.error) || 'Pre-fattura non valida' }); return true; }
+      const p = (data.patients || []).find(x => x.id === pf.inv.patientId);
+      if (!p || !(p.consensi && p.consensi.telegram)) { send(res, 400, { error: 'Manca il consenso del paziente alle comunicazioni su Telegram' }); return true; }
+      const l = st.link.get(p.id);
+      if (!l) { send(res, 400, { error: 'Il paziente non ha ancora collegato Telegram' }); return true; }
+      try {
+        await callFile('sendDocument', { chat_id: String(l.chat_id), caption: String(b.caption || '').slice(0, 1000) }, 'document', pf.pdf, pf.filename);
+        log('prefattura_inviata', ip, p.id);
+        send(res, 200, { ok: true });
+      } catch (e) {
+        if (e.code === 403) { st.delLinksByChat.run(l.chat_id); log('telegram_bloccato', 'telegram', p.id); }
+        log('prefattura_errore', ip, String(e.message).slice(0, 120));
+        send(res, 502, { error: e.code === 403 ? 'Il paziente ha bloccato il bot: va ricollegato' : 'Telegram ha risposto: ' + e.message });
+      }
+      return true;
+    }
     if (url === '/api/telegram/send' && method === 'POST') {
       const b = await readJson(req); const data = readDoc() || {};
       const a = (data.appts || []).find(x => x.id === String(b.apptId || ''));

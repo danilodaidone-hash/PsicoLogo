@@ -394,6 +394,13 @@ async function api(req, res, url) {
     log('recupero_codice_creato', ip);
     return send(res, 200, { ok: true, recoveryCode });
   }
+  // ---- pre-fattura in PDF (non è una fattura: nessun numero, non viene salvata)
+  if (url === '/api/proforma.pdf' && method === 'POST') {
+    const pf = buildProforma(decrypt(q.doc.get().enc), await readJson(req));
+    if (pf.error) return send(res, 400, { error: pf.error });
+    log('prefattura_pdf', ip, '');
+    return send(res, 200, pf.pdf, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pf.filename}"`, 'Content-Security-Policy': "default-src 'none'" });
+  }
   // ---- fattura in PDF
   const im = url.match(/^\/api\/invoices\/([A-Za-z0-9_-]{1,40})\.pdf$/);
   if (im && method === 'GET') {
@@ -545,7 +552,27 @@ function backup() {
   } catch (e) { console.error('Backup non riuscito:', e.message); }
 }
 /* ---------------- promemoria Telegram ---------------- */
-const tg = require('./telegram.js')({
+// Pre-fattura: il client manda le righe scelte; il server ricalcola i totali come per una fattura e crea il PDF.
+function buildProforma(data, b) {
+  if (!data || !b || typeof b !== 'object') return { error: 'Richiesta non valida' };
+  const me = data.me || {};
+  const p = (data.patients || []).find(x => x.id === String(b.patientId || ''));
+  if (!p) return { error: 'Paziente non trovato: salva e riprova.' };
+  const raw = Array.isArray(b.lines) ? b.lines.slice(0, 80) : [];
+  const lines = raw.map(l => ({ desc: String((l && l.desc) || '').slice(0, 200).trim(), amount: Math.round(Number(l && l.amount) * 100) / 100 }))
+    .filter(l => l.desc && Number.isFinite(l.amount) && l.amount >= 0 && l.amount <= 100000);
+  if (!lines.length) return { error: 'Nessuna prestazione nella pre-fattura' };
+  const r2 = n => Math.round(n * 100) / 100;
+  const cassa = Number(me.cassa) || 0;
+  const imp = r2(lines.reduce((s, l) => s + l.amount, 0)), contr = r2(imp * cassa / 100), sub = r2(imp + contr), bollo = sub > 77.47 ? 2 : 0;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : new Date().toISOString().slice(0, 10);
+  const inv = { patientId: p.id, studioId: (data.studi || []).some(s => s.id === b.studioId) ? b.studioId : p.studioId, date, lines, imp, contr, bollo, tot: r2(sub + bollo), cassa, cassaNome: me.cassaNome, regime: me.regime, ts: !(p.consensi && p.consensi.ts === 'opposizione'), causale: String(b.causale || '').slice(0, 140) };
+  const lj = q.getMeta.get('logo_jpg');
+  const pdf = invoicePdf(data, inv, lj ? Buffer.from(lj.value, 'base64') : null, { proforma: true });
+  const filename = `Prefattura-${date}-${String(p.cognome || '').replace(/[^A-Za-z0-9]/g, '')}.pdf`;
+  return { pdf, filename, inv };
+}
+const tg = require('./telegram.js')({ proforma: buildProforma,
   db, encrypt, decrypt, log, apiBase: process.env.TG_API,
   readDoc: () => { const d = q.doc.get(); return d ? decrypt(d.enc) : null; },
 });

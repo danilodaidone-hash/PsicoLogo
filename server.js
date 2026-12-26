@@ -279,7 +279,7 @@ async function api(req, res, url) {
     const u = String(b.username || '').trim().toLowerCase();
     if (!validEmail(u)) return send(res, 400, { error: 'Inserisci un indirizzo email valido: servirà per accedere.' });
     if (!validPw(b.password)) return send(res, 400, { error: 'La password deve avere almeno 10 caratteri.' });
-    if (!b.data || typeof b.data !== 'object') return send(res, 400, { error: 'Dati iniziali mancanti.' });
+    if (!validDoc(b.data)) return send(res, 400, { error: 'Dati iniziali mancanti o non validi.' });
     if (b.acceptLicense !== true) return send(res, 400, { error: 'Per continuare devi accettare le condizioni di licenza d’uso.' });
     q.insAccount.run(u, hashPassword(b.password), Date.now());
     q.upsertDoc.run(1, encrypt(b.data), Date.now());
@@ -343,7 +343,7 @@ async function api(req, res, url) {
     const b = await readJson(req);
     const d = q.doc.get();
     if (Number(b.version) !== d.version) return send(res, 409, { error: 'I dati sono stati modificati da un altro dispositivo.', version: d.version, data: decrypt(d.enc) });
-    if (!b.data || typeof b.data !== 'object') return send(res, 400, { error: 'Dati mancanti.' });
+    if (!validDoc(b.data)) return send(res, 400, { error: 'Dati non validi: salvataggio rifiutato per non perdere informazioni. Ricarica la pagina.' });
     const v = d.version + 1;
     q.upsertDoc.run(v, encrypt(b.data), Date.now());
     return send(res, 200, { ok: true, version: v });
@@ -452,6 +452,7 @@ async function api(req, res, url) {
     if (!verifyPassword(accPw, q.account.get().pw_hash)) { log('ripristino_rifiutato', ip, 'password account errata'); return send(res, 400, { error: 'La password del tuo account non è corretta.' }); }
     const buf = await readRaw(req, MAX_BACKUP);
     const p = readBackup(buf, pass);
+    if (!p || !validDoc(p.data)) return send(res, 400, { error: 'Il file di backup non contiene dati validi.' });
     // copia di sicurezza dello stato attuale, prima di sostituirlo
     const safety = path.join(DATA_DIR, 'backups', `prima-del-ripristino-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
     db.exec(`VACUUM INTO '${safety.replace(/'/g, "''")}'`);
@@ -523,6 +524,14 @@ async function api(req, res, url) {
   return send(res, 404, { error: 'Non trovato' });
 }
 
+// Struttura minima dei dati: protegge da un salvataggio difettoso che cancellerebbe tutto
+function validDoc(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  if (!x.me || typeof x.me !== 'object' || Array.isArray(x.me)) return false;
+  for (const k of ['studi', 'patients', 'appts', 'notes', 'tests', 'invoices']) if (!Array.isArray(x[k])) return false;
+  if (x.pers !== undefined && !Array.isArray(x.pers)) return false;
+  return x.studi.length > 0;
+}
 /* ---------------- file statici ---------------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.pdf': 'application/pdf' };
 function serveStatic(req, res, url) {

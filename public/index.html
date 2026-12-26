@@ -137,6 +137,13 @@ main{padding-block:26px 60px;padding-inline:clamp(16px,3vw,36px);min-width:0;dis
 .grow{flex:1;min-width:0}
 .tbl-wrap{overflow-x:auto}
 .billtabs{margin:-4px 0 14px}
+.helpgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.helpcard{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);color:var(--fg);text-decoration:none}
+.helpcard:hover{border-color:var(--fg)}.helpgo{margin-top:6px;font-weight:700;font-size:.88rem}
+.faqsearch{max-width:520px;margin-bottom:16px}
+.faq details{border-top:1px solid var(--line);padding:0 16px}.faq details:first-child{border-top:0}
+.faq summary{cursor:pointer;padding:12px 0;font-weight:700;list-style-position:outside}.faq details p{margin:0 0 14px;max-width:75ch;line-height:1.55}
+@media (max-width:640px){.helpgrid{grid-template-columns:minmax(0,1fr)}}
 .chip.nb{background:var(--surface-2);color:var(--muted)}.nbt{font-style:italic}
 .ubd{flex-basis:100%;margin:2px 0 0 22px;font-size:.88rem}.ubd summary{cursor:pointer;color:var(--muted);font-weight:700;font-size:.82rem}
 .ubd ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}.ubd li{display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px dashed var(--line)}.ubd li>span:first-child{flex:1;min-width:0}
@@ -1021,7 +1028,7 @@ function renderNav(){
   const n=activeStudi().length;$('#brandSub').textContent=`${n} ${n===1?'studio':'studi'} · ${P_().label.toLowerCase()}`;
   $('#me').innerHTML=`<div class="avatar" style="--pc:var(--accent)">${initials(DB.me)}</div><div class="who"><b>${esc(DB.me.nome+' '+DB.me.cognome)}</b><small>${esc(DB.me.qualifica||P_().label)}</small></div><div class="acts"><button data-act="go" data-v="profilo">Profilo</button><button data-act="logout">Esci</button></div>`;
 }
-function render(){if(!S.logged||!DB)return;applyUI();renderNav();const m=$('#main');if(S.view==='profilo')setTimeout(loadAudit,0);if(S.view==='paziente'&&(S.ptab==='cartella'||S.ptab==='consensi'))setTimeout(loadDocs,0);m.innerHTML=({profilo:vProfile,oggi:vToday,agenda:vAgenda,pazienti:vPatients,paziente:vPatient,fatture:vBilling,studi:vStudi})[S.view]();if(S.view==='agenda')placeNow()}
+function render(){if(!S.logged||!DB)return;applyUI();renderNav();const m=$('#main');if(S.view==='profilo')setTimeout(loadAudit,0);if(S.view==='paziente'&&(S.ptab==='cartella'||S.ptab==='consensi'))setTimeout(loadDocs,0);m.innerHTML=({profilo:vProfile,oggi:vToday,agenda:vAgenda,pazienti:vPatients,paziente:vPatient,fatture:vBilling,studi:vStudi,faq:vFaq})[S.view]();if(S.view==='agenda')placeNow()}
 
 /* ---------- Oggi ---------- */
 function vToday(){
@@ -1350,10 +1357,72 @@ function vStudi(){
   ${arch.length?`<section class="panel"><header><h2>Studi archiviati</h2></header><ul class="list">${arch.map(s=>`<li style="${sCol(s.id)}"><span class="dot"></span><div class="grow"><b>${esc(s.nome)}</b><div class="muted" style="font-size:.85rem">${DB.appts.filter(a=>a.studioId===s.id).length} appuntamenti nello storico</div></div><button class="btn small" data-act="reactStudio" data-id="${s.id}">Riattiva</button></li>`).join('')}</ul></section>`:''}`;
 }
 
+/* ---------- Domande frequenti ---------- */
+const FAQ=[
+ ['Primi passi',[
+  ['Da dove comincio?','Controlla in <b>Profilo → Dati professionali</b> nome, qualifica, partita IVA, indirizzo, tariffe e IBAN: finiscono nelle fatture. Poi in <b>I miei studi</b> inserisci gli studi con gli orari e il costo, e infine aggiungi i pazienti da <b>Pazienti → Nuovo paziente</b>.'],
+  ['Cosa trovo nella pagina Oggi?','Gli appuntamenti e gli impegni della giornata, con una linea rossa sull’ora attuale, i numeri principali (sedute della settimana, importo da fatturare, incassato del mese) e il riquadro <b>Da sistemare</b>: consensi mancanti, note di seduta da scrivere, prestazioni da fatturare, fatture da incassare, disdette arrivate su Telegram.'],
+  ['Posso usarlo dal telefono?','Sì: si apre dal browser del telefono o del tablet allo stesso indirizzo. Il menu passa in basso e l’agenda mostra un giorno alla volta.'],
+  ['Come cambio l’aspetto dell’app?','In <b>Profilo → Aspetto</b> scegli lo stile (per esempio Agenda, Contrasto, Contrasto scuro), la combinazione di colori e la posizione del menu (a lato, in alto o a diario). La scelta vale su tutti i tuoi dispositivi.']]],
+ ['Agenda e appuntamenti',[
+  ['Come prenoto un appuntamento?','Da <b>Agenda</b> tocca uno spazio libero, oppure usa <b>Nuovo appuntamento</b>. Scegli paziente, data, ora, studio, tipo e durata. Con <b>Ripeti ogni settimana</b> crei una serie fino a 12 settimane.'],
+  ['Come sposto un appuntamento o una serie?','Apri l’appuntamento e premi <b>Modifica</b>. Se fa parte di una serie, spunta «Applica anche agli appuntamenti successivi»: si spostano tutti degli stessi giorni. Se l’orario è già occupato l’app te lo dice prima di salvare.'],
+  ['Cosa sono le fasce colorate in agenda?','Sono i tuoi orari nei vari studi (impostati in <b>I miei studi</b>). Quando prenoti, l’app propone lo studio in cui sei a quell’ora e ti avvisa se hai meno di un’ora per spostarti da uno studio all’altro.'],
+  ['Posso segnare impegni miei, non con i pazienti?','Sì, con <b>Impegno personale</b> (dentista, riunione, supervisione, ferie). Può durare alcune ore o tutto il giorno e ripetersi ogni settimana. Occupa il tempo in agenda ma non entra in fatture, resoconti e promemoria.'],
+  ['Come registro una seduta online?','Nel modulo dell’appuntamento scegli <b>Modalità: Online</b> e incolla il link della videochiamata (o lascia quello predefinito dello studio). Serve anche il consenso del paziente alle sedute online.'],
+  ['Cosa cambia tra Svolto, Assente e Disdetto?','<b>Svolto</b>: la seduta c’è stata ed è da fatturare. <b>Assente</b>: il paziente non è venuto senza disdire; è fatturabile, ma puoi segnarla come non da fatturare. <b>Disdetto</b>: non si fattura e libera l’orario.']]],
+ ['Pazienti e cartella clinica',[
+  ['Come calcolo il codice fiscale?','Nella scheda del paziente compila nome, cognome, data e luogo di nascita e sesso, poi premi <b>Calcola</b> accanto al codice fiscale. Se lo scrivi a mano, l’app lo controlla e ti avvisa se non corrisponde ai dati. Confrontalo sempre con la tessera sanitaria.'],
+  ['Il CAP si compila da solo?','Sì: scrivendo il comune compaiono i suggerimenti; scelto il comune si compilano CAP e provincia. Per le città con più CAP inserisci quello della via.'],
+  ['Dove scrivo le note delle sedute?','Nella scheda del paziente, scheda <b>Diario sedute</b>, oppure da <b>Oggi</b> quando l’app segnala una nota mancante. Anamnesi e obiettivi stanno nella <b>Cartella clinica</b>.'],
+  ['Come registro un test?','Scheda <b>Test e valutazioni</b>: scegli lo strumento dall’elenco della tua professione (in fondo puoi mostrare anche quelli delle altre professioni o scriverne uno nuovo) e annota l’esito.'],
+  ['Come gestisco i pazienti minorenni?','Nella scheda inserisci i genitori o tutori. I consensi chiedono la firma di entrambi i genitori e le fatture riportano chi paga.'],
+  ['Posso allegare documenti?','Sì, nella cartella del paziente: referti, moduli firmati, disegni (PDF, immagini, documenti fino a 10 MB). Sono salvati cifrati. Se carichi un modulo di consenso firmato, la voce corrispondente si segna da sola.']]],
+ ['Fatture e pagamenti',[
+  ['Come emetto una fattura?','In <b>Fatturazione → Prestazioni da fatturare</b> premi <b>Emetti</b> accanto al paziente, scegli le sedute e, se serve, aggiungi altre prestazioni (relazione, certificato, test). Contributo integrativo e bollo sono calcolati in automatico.'],
+  ['Quando si applica la marca da bollo?','Quando il totale senza bollo supera 77,47 €: l’app aggiunge 2,00 € e la dicitura in fattura. La marca va poi assolta come d’abitudine (contrassegno o modalità virtuale).'],
+  ['Come invio la fattura al paziente?','Dalla fattura: <b>Apri PDF</b>, <b>Scarica PDF</b> oppure <b>Invia per email</b>, che apre la condivisione del dispositivo con il PDF allegato.'],
+  ['Cos’è la pre-fattura?','Un avviso di pagamento senza valore fiscale, con le prestazioni, il totale e il tuo IBAN. Dal modulo della fattura puoi scaricarla in PDF o inviarla al paziente su Telegram. La fattura vera la emetti quando arriva il pagamento.'],
+  ['Una seduta non va fatturata: come faccio?','In <b>Fatturazione</b> apri «Vedi le prestazioni» e premi <b>Non fatturare</b>, scegliendo il motivo (primo colloquio gratuito, assenza giustificata, convenzione…). Puoi farlo anche dall’appuntamento o, per tutte le sedute di un paziente, dalla sua scheda. Si annulla con «Rimetti da fatturare».'],
+  ['Come segno che una fattura è stata pagata?','Apri la fattura, spunta <b>Pagamento ricevuto</b> e indica data e modalità (tracciabile o contanti): servono per il Sistema Tessera Sanitaria.'],
+  ['Una fattura emessa si può modificare?','No: una fattura emessa resta com’è, e anche gli appuntamenti fatturati non si possono più cambiare. In caso di errore serve una nota di credito: chiedi al commercialista.']]],
+ ['Sistema Tessera Sanitaria',[
+  ['Cosa devo inviare e quando?','I dati delle spese sanitarie pagate dai pazienti, per la dichiarazione precompilata. Si comunicano per anno di pagamento: le spese pagate nel 2026 vanno inviate entro il 1° febbraio 2027. L’app mostra la scadenza e quanti giorni mancano.'],
+  ['Come mi aiuta l’app?','In <b>Fatturazione → Sistema Tessera Sanitaria</b> trovi l’elenco delle fatture pagate nell’anno con tutti i dati da inserire nel portale: tocca un valore per copiarlo, poi spunta la riga quando l’hai inserita. Puoi anche scaricare l’elenco in Excel.'],
+  ['E se il paziente si oppone?','Nella scheda <b>Consensi</b> del paziente attiva l’opposizione: la spesa si invia senza codice fiscale e la fattura riporta la dicitura corretta.'],
+  ['Che codici uso?','Tipo di spesa <b>SP</b>, natura IVA <b>N2.2</b> in regime forfettario o <b>N4</b> in regime ordinario, il bollo come voce separata con natura N1. Prima del primo invio fattelo confermare dal commercialista.']]],
+ ['Telegram',[
+  ['Come attivo i promemoria su Telegram?','Crea un bot con @BotFather su Telegram, copia la chiave e incollala in <b>Profilo → Promemoria su Telegram</b>. Poi, per ogni paziente che dà il consenso, apri <b>Consensi → Collega Telegram</b>: il paziente inquadra il QR code o apre il link e preme Avvia.'],
+  ['Quando partono i promemoria?','Il primo, con i pulsanti <b>Confermo</b> e <b>Devo disdire</b>, circa 25 ore prima; il secondo, solo informativo, un’ora prima. Gli orari e i testi si cambiano nel pannello Telegram del Profilo.'],
+  ['Come ricevo io le risposte dei pazienti?','Nel pannello Telegram del Profilo inquadra il QR code per le notifiche e condividi il tuo numero quando il bot lo chiede: deve coincidere con il cellulare dei Dati professionali. Le disdette compaiono anche in <b>Oggi → Da sistemare</b>.'],
+  ['Telegram è gratuito?','Sì, per te e per i pazienti. I messaggi però passano dai server di Telegram: invia solo ciò che il paziente ha accettato nel consenso.']]],
+ ['Studi e resoconti',[
+  ['Come inserisco il costo di uno studio?','In <b>I miei studi → Modifica</b> scegli il tipo: affitto mensile fisso, stanza a ore o percentuale sul compenso.'],
+  ['Dove vedo quanto ho guadagnato?','In <b>I miei studi</b>, nel resoconto: per mese o per anno, con prestazioni, compensi, costi degli studi e netto, e il confronto con l’anno prima. Nella vista annuale tocca un mese per aprirne il dettaglio.']]],
+ ['Sicurezza e dati',[
+  ['Ho dimenticato la password: cosa faccio?','Nella pagina di accesso usa <b>Password dimenticata</b> con il codice di recupero che hai salvato alla prima configurazione o dal Profilo. Senza il codice serve l’intervento di chi gestisce il server.'],
+  ['Come faccio un backup?','In <b>Profilo → Backup sul tuo computer</b> scarica il file e proteggilo con una password: contiene tutti i dati e i documenti. L’app te lo ricorda ogni settimana. Dallo stesso riquadro puoi ripristinarlo.'],
+  ['Dove sono i miei dati?','Sul server della tua installazione, cifrati. Ogni professionista ha la sua installazione separata. Nel Profilo trovi gli ultimi accessi e le operazioni importanti.'],
+  ['Perché mi chiede di nuovo la password?','Per sicurezza la sessione si chiude dopo 2 ore senza attività e comunque dopo 12 ore.'],
+  ['Posso cambiare email o password?','Sì, dal Profilo: <b>Email di accesso → Cambia</b> e <b>Cambia password</b>. Cambiando la password gli altri dispositivi vengono disconnessi.']]],
+];
+function vFaq(){
+  const q=(S.faqQ||'').trim().toLowerCase();const strip=h=>h.replace(/<[^>]+>/g,'');
+  const groups=FAQ.map(([g,items])=>[g,items.filter(([d,r])=>!q||(d+' '+strip(r)).toLowerCase().includes(q))]).filter(([,it])=>it.length);
+  return `<div class="head"><div><div class="eyebrow"><a href="#" data-act="go" data-v="profilo">‹ Profilo</a></div><h1>Domande frequenti</h1></div><a class="btn" href="/guida.pdf" download="Guida-PsicoLogo.pdf">Guida in PDF</a></div>
+  <label class="fl faqsearch">Cerca<input type="search" id="faqQ" value="${esc(S.faqQ||'')}" placeholder="Es. bollo, Telegram, codice fiscale, password" autocomplete="off"></label>
+  ${groups.length?groups.map(([g,items])=>`<section class="panel faq"><header><h2>${g}</h2></header><div>${items.map(([d,r])=>`<details${q?' open':''}><summary>${d}</summary><p>${r}</p></details>`).join('')}</div></section>`).join(''):'<p class="empty">Nessuna risposta trovata. Prova con un’altra parola, oppure consulta la guida in PDF.</p>'}`;
+}
+document.addEventListener('input',e=>{if(e.target.id!=='faqQ')return;S.faqQ=e.target.value;const pos=e.target.selectionStart;render();const i=$('#faqQ');if(i){i.focus();try{i.setSelectionRange(pos,pos)}catch(x){}}});
+
 /* ---------- Profilo ---------- */
 function vProfile(){
   const m=DB.me;
   return `<div class="head"><div><div class="eyebrow">Il tuo account</div><h1>${esc(meName())}</h1></div><button class="btn" data-act="logout">Esci</button></div>
+  <section class="panel help"><header><h2>Aiuto</h2></header><div class="body helpgrid">
+    <a class="helpcard" href="/guida.pdf" download="Guida-PsicoLogo.pdf"><b>Guida all’utilizzo</b><span class="muted small">Il manuale completo in PDF, con le immagini delle schermate. Da leggere o stampare.</span><span class="helpgo">Scarica il PDF ↓</span></a>
+    <a class="helpcard" href="#" data-act="go" data-v="faq"><b>Domande frequenti</b><span class="muted small">Risposte brevi ai dubbi più comuni: agenda, fatture, Sistema TS, Telegram, sicurezza.</span><span class="helpgo">Apri le FAQ →</span></a>
+  </div></section>
   <div class="two"><section class="panel"><header><h2>Dati professionali e fatturazione</h2><button class="btn small" data-act="editMe">Modifica</button></header><div class="body"><dl class="kv">
     <dt>Professione</dt><dd>${P_().label}</dd><dt>Qualifica</dt><dd>${esc(m.qualifica)||'—'}</dd><dt>Iscrizione</dt><dd>${esc(m.albo)||'—'}</dd><dt>Indirizzo</dt><dd>${esc(addrOf(m))||'<span class="chip warn">Da inserire per le fatture</span>'}</dd><dt>Cellulare</dt><dd>${esc(m.tel)||'—'}</dd>
     <dt>P. IVA</dt><dd class="mono">${esc(m.piva)||'—'}</dd><dt>IBAN</dt><dd class="mono">${m.iban?esc(m.iban.replace(/(.{4})/g,'$1 ').trim()):'<span class="muted">— (serve per la pre-fattura)</span>'}</dd><dt>Regime</dt><dd>${cap(m.regime)}</dd>

@@ -750,6 +750,9 @@ function extendSample(){
       DB.appts.push({id:uid(),patientId:p.id,studioId:sid,date:ds,start,dur:+dur,type:own[own.length-1].type,status:'prenotato',invoiceId:null});added++}
   });
   return {added,END}}
+// controllo dell'IBAN (lunghezza e codice di controllo mod 97)
+function ibanOk(v){if(!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(v))return false;if(v.startsWith('IT')&&v.length!==27)return false;
+  const r=(v.slice(4)+v.slice(0,4)).replace(/[A-Z]/g,c=>c.charCodeAt(0)-55);let m=0;for(const d of r)m=(m*10+ +d)%97;return m===1}
 const isEmail=u=>u.length<=254&&/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(u);
 const cap=s=>s.replace(/^./,c=>c.toUpperCase());
 
@@ -1181,7 +1184,7 @@ function tCons(p){
     ${row('privacy','Informativa privacy (art. 13 GDPR)','Trattamento di dati relativi alla salute ai sensi dell’art. 9 GDPR.',c.privacy,cb('privacy'),'Carica il modulo firmato')}
     ${min?row('entrambi','Firma di entrambi gli esercenti la responsabilità genitoriale','Per i minori serve il consenso di tutti gli esercenti la responsabilità genitoriale.',c.entrambi,cb('entrambi'),'Carica il modulo firmato'):''}
     ${needsOnline(p)||p.consensi.online?row('online','Consenso alla seduta online','Informazioni su videochiamata, riservatezza e strumenti usati per le sedute a distanza.',p.consensi.online,cb('online'),'Carica il modulo firmato'):''}
-    ${row('telegram','Promemoria degli appuntamenti su Telegram','Il paziente (o il genitore) accetta di ricevere su Telegram promemoria con data, ora e luogo degli appuntamenti.',c.telegram,cb('telegram'),'Carica il modulo firmato')}
+    ${row('telegram','Promemoria e pre-fatture su Telegram','Il paziente (o il genitore) accetta di ricevere su Telegram i promemoria degli appuntamenti (data, ora e luogo) e le pre-fatture delle prestazioni.',c.telegram,cb('telegram'),'Carica il modulo firmato')}
     ${tgConsBlock(p)}
     ${row('ts','Opposizione all’invio al Sistema Tessera Sanitaria','Se attiva, le spese di questo paziente non vengono trasmesse per la dichiarazione precompilata.',c.ts==='opposizione',`<input type="checkbox" data-act="ts" ${c.ts==='opposizione'?'checked':''}>`,'Carica la richiesta di opposizione')}
     <p class="muted small" style="margin:8px 0 0">Caricando un modulo firmato, la voce corrispondente viene segnata come firmata. I documenti sono salvati cifrati sul server.</p>
@@ -1221,7 +1224,7 @@ function vBilling(){
     <div class="stat"><span>Fatturato ${TODAY.getFullYear()}</span><b>${euro(all.filter(i=>i.date.slice(0,4)===T.slice(0,4)).reduce((s,i)=>s+i.tot,0))}</b></div>
   </div>
   <section class="panel"><header><h2>Prestazioni da fatturare</h2><span class="muted" style="font-size:.85rem">Le assenze non disdettate sono fatturabili</span></header>
-    ${Object.keys(byP).length?`<ul class="list">${Object.entries(byP).map(([pid,as])=>{const p=pat(pid);const c=calcInv(as.map(a=>lineOf(a,DB.me)),DB.me.cassa);return `<li style="${sCol(as[0].studioId)};flex-wrap:wrap"><span class="dot"></span><div class="grow"><b>${esc(full(p))}</b><div class="muted" style="font-size:.85rem">${as.length} ${as.length>1?'prestazioni':'prestazione'} · ${esc(studio(as[0].studioId).nome)} · dal ${fmtD(as[0].date)}</div></div><span class="num">${euro(c.tot)}</span><button class="btn small primary" data-act="newInv" data-p="${pid}">Emetti</button>
+    ${Object.keys(byP).length?`<ul class="list">${Object.entries(byP).map(([pid,as])=>{const p=pat(pid);const c=calcInv(as.map(a=>lineOf(a,DB.me)),DB.me.cassa);return `<li style="${sCol(as[0].studioId)};flex-wrap:wrap"><span class="dot"></span><div class="grow"><b>${esc(full(p))}</b><div class="muted" style="font-size:.85rem">${as.length} ${as.length>1?'prestazioni':'prestazione'} · ${esc(studio(as[0].studioId).nome)} · dal ${fmtD(as[0].date)}${(()=>{const d=as.map(a=>a.pfAt).filter(Boolean).sort().pop();return d?` · <b>pre-fattura inviata il ${fmtD(d)}</b>`:''})()}</div></div><span class="num">${euro(c.tot)}</span><button class="btn small primary" data-act="newInv" data-p="${pid}">Emetti</button>
       <details class="ubd"><summary>Vedi le prestazioni</summary><ul>${as.map(a=>`<li><span>${cap(fmtLong(a.date))} · ${a.start} · ${a.type}${a.status==='assente'?' · <span class="chip warn">Assente</span>':''}</span><span class="num">${euro(priceOf(a,DB.me))}</span><button type="button" class="btn small" data-act="noBill" data-id="${a.id}">Non fatturare</button></li>`).join('')}</ul></details></li>`}).join('')}</ul>`:'<p class="empty">Tutte le prestazioni svolte sono fatturate.</p>'}
   </section>
   ${(()=>{const nb=DB.appts.filter(a=>resa(a)&&!a.invoiceId&&a.date<=T&&inStudio(a)&&noBillWhy(a)).sort((a,b)=>b.date.localeCompare(a.date));if(!nb.length)return'';const sh=S.nbAll?nb:nb.slice(0,8);
@@ -1351,7 +1354,7 @@ function vProfile(){
   return `<div class="head"><div><div class="eyebrow">Il tuo account</div><h1>${esc(meName())}</h1></div><button class="btn" data-act="logout">Esci</button></div>
   <div class="two"><section class="panel"><header><h2>Dati professionali e fatturazione</h2><button class="btn small" data-act="editMe">Modifica</button></header><div class="body"><dl class="kv">
     <dt>Professione</dt><dd>${P_().label}</dd><dt>Qualifica</dt><dd>${esc(m.qualifica)||'—'}</dd><dt>Iscrizione</dt><dd>${esc(m.albo)||'—'}</dd><dt>Indirizzo</dt><dd>${esc(addrOf(m))||'<span class="chip warn">Da inserire per le fatture</span>'}</dd><dt>Cellulare</dt><dd>${esc(m.tel)||'—'}</dd>
-    <dt>P. IVA</dt><dd class="mono">${esc(m.piva)||'—'}</dd><dt>Regime</dt><dd>${cap(m.regime)}</dd>
+    <dt>P. IVA</dt><dd class="mono">${esc(m.piva)||'—'}</dd><dt>IBAN</dt><dd class="mono">${m.iban?esc(m.iban.replace(/(.{4})/g,'$1 ').trim()):'<span class="muted">— (serve per la pre-fattura)</span>'}</dd><dt>Regime</dt><dd>${cap(m.regime)}</dd>
     <dt>Tariffa seduta</dt><dd>${euro(m.tariffa)}</dd><dt>Tariffa valutazione</dt><dd>${euro(m.tariffaVal)}</dd>
     <dt>Rivalsa</dt><dd>${esc(m.cassaNome)} (${m.cassa}%)</dd><dt>Prestazione in fattura</dt><dd>${esc(m.prest)}</dd><dt>Email di accesso</dt><dd><span class="mono">${esc(USERNAME)}</span> ${isEmail(USERNAME)?'':'<span class="chip warn">Da aggiornare</span>'} <button type="button" class="linkbtn" data-act="editLogin">Cambia</button></dd></dl></div></section>
   <section class="panel"><header><h2>Cambia password</h2></header><form class="body" data-form="pw" style="display:flex;flex-direction:column;gap:12px">
@@ -1963,7 +1966,7 @@ function invForm(pid){
     const lines=as.filter(a=>ids.includes(a.id)).map(a=>lineOf(a,DB.me)).concat(extras().filter(x=>x.ok));const c=calcInv(lines,DB.me.cassa);
     $('#iCalc').innerHTML=`<tr><td>Compenso${lines.length?` · ${lines.length} ${lines.length>1?'prestazioni':'prestazione'}`:''}</td><td class="r num">${euro(c.imp)}</td></tr><tr><td>${esc(DB.me.cassaNome)}</td><td class="r num">${euro(c.contr)}</td></tr><tr><td>Marca da bollo${c.bollo?'':' (non dovuta fino a € 77,47)'}</td><td class="r num">${euro(c.bollo)}</td></tr><tr class="tot"><td>Totale</td><td class="r num">${euro(c.tot)}</td></tr>`};
   modal(`Nuova fattura · ${esc(full(p))}`,`<div class="eyebrow">Sedute da fatturare</div>
-    <div>${as.map(a=>`<label class="check"><input type="checkbox" name="sel" value="${a.id}" checked><span class="grow">${esc(lineOf(a,DB.me).desc)}<br><span class="muted small">${esc(studio(a.studioId).nome)}</span></span><span class="num">${euro(priceOf(a,DB.me))}</span></label>`).join('')||'<p class="muted small" style="margin:4px 0">Nessuna seduta svolta da fatturare.</p>'}</div>
+    <div>${as.map(a=>`<label class="check"><input type="checkbox" name="sel" value="${a.id}" checked><span class="grow">${esc(lineOf(a,DB.me).desc)}<br><span class="muted small">${esc(studio(a.studioId).nome)}${a.pfAt?` · pre-fattura inviata il ${fmtD(a.pfAt)}`:''}</span></span><span class="num">${euro(priceOf(a,DB.me))}</span></label>`).join('')||'<p class="muted small" style="margin:4px 0">Nessuna seduta svolta da fatturare.</p>'}</div>
     <div class="eyebrow">Altre prestazioni</div>
     <div id="xRows" class="xrows">${as.length?'':xrow()}</div>
     <datalist id="xPrest">${EXTRA_PREST.concat(P_().tipi.filter(t=>t!=='Seduta')).map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
@@ -1972,11 +1975,33 @@ function invForm(pid){
     <label class="fl">Data fattura<input type="date" name="date" id="iDate" value="${T}"></label>
     ${addrOf(p)?'':'<p class="muted small" style="margin:0">Nella scheda del paziente manca l’indirizzo: puoi aggiungerlo prima di emettere la fattura.</p>'}
     <p class="muted" style="margin:0;font-size:.85rem">${p.consensi.ts==='opposizione'?'Il paziente si è opposto: la spesa non sarà inviata al Sistema TS.':'La spesa verrà inclusa nel prossimo invio al Sistema Tessera Sanitaria.'}</p>`,
-    `<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">Emetti fattura</button>`,
+    `<button type="button" class="btn" data-act="close">Annulla</button><button type="button" class="btn" id="pfPdf">Pre-fattura PDF</button><button type="button" class="btn" id="pfTg">Invia pre-fattura su Telegram</button><button class="btn primary">Emetti fattura</button>`,
     f=>{const ids=[...document.querySelectorAll('[name=sel]:checked')].map(i=>i.value);const xs=extras().filter(x=>!x.empty);
       if(xs.some(x=>!x.ok)){toast('Completa descrizione e importo delle altre prestazioni, o rimuovi le righe vuote');return false}
       if(!ids.length&&!xs.length){toast('Seleziona almeno una seduta o aggiungi una prestazione');return false}
       const inv=makeInvoice(DB,p,as.filter(a=>ids.includes(a.id)),f.date||T,xs.map(({desc,amount,qty,unit})=>({desc,amount,qty,unit})));DB.invoices.push(inv);setTimeout(()=>invDetail(inv.id),0);toast(`Fattura ${inv.num} emessa`)});
+  // pre-fattura: stesse righe della fattura, ma senza numero e senza salvarla (documento non fiscale)
+  const pfBody=()=>{const ids=[...document.querySelectorAll('[name=sel]:checked')].map(i=>i.value);const xs=extras().filter(x=>!x.empty);
+    if(xs.some(x=>!x.ok)){toast('Completa descrizione e importo delle altre prestazioni, o rimuovi le righe vuote');return null}
+    const sel=as.filter(a=>ids.includes(a.id));const lines=sel.map(a=>lineOf(a,DB.me)).concat(xs.map(({desc,amount})=>({desc,amount})));
+    if(!lines.length){toast('Seleziona almeno una seduta o aggiungi una prestazione');return null}
+    const ms=[...new Set(sel.map(a=>a.date.slice(0,7)))].map(ym=>MESI[+ym.slice(5)-1]+' '+ym.slice(0,4));
+    return {sel,body:{patientId:p.id,studioId:sel[0]?sel[0].studioId:p.studioId,lines,date:T,causale:`Prestazioni${ms.length?' di '+ms.join(', '):''} – ${full(p)}`},tot:calcInv(lines,DB.me.cassa).tot,ms}};
+  const pfReady=async()=>{if(dirty){try{await flush()}catch(e){}}};
+  $('#pfPdf').onclick=async()=>{const x=pfBody();if(!x)return;await pfReady();
+    try{const r=await fetch('/api/proforma.pdf',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-PsicoLogo':'1'},body:JSON.stringify(x.body)});
+      if(!r.ok){let j={};try{j=await r.json()}catch(e){}throw new Error(j.error||'Errore '+r.status)}
+      const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`Prefattura-${T}-${p.cognome.replace(/[^A-Za-z0-9]/g,'')}.pdf`;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}catch(e){toast(e.message)}};
+  $('#pfTg').onclick=async()=>{
+    if(!TG.configured){toast('Telegram non è configurato: collegalo dal Profilo');return}
+    if(!p.consensi.telegram){toast('Manca il consenso del paziente a Telegram (scheda paziente → Consensi)');return}
+    if(!TG.links[p.id]){toast('Il paziente non ha ancora collegato Telegram (scheda paziente → Consensi)');return}
+    const x=pfBody();if(!x)return;
+    const chi=ageOf(p.nascita)<18&&p.tutori[0]?p.tutori[0].nome.split(' ')[0]:p.nome;
+    const caption=`Gentile ${chi}, in allegato la pre-fattura${x.ms.length?' per le prestazioni di '+x.ms.join(', '):''}${ageOf(p.nascita)<18?' di '+p.nome:''}.\nTotale da pagare: ${euro(x.tot)}.${DB.me.iban?`\nBonifico intestato a ${DB.me.ibanNome||[DB.me.nome,DB.me.cognome].filter(Boolean).join(' ')} – IBAN ${DB.me.iban.replace(/(.{4})/g,'$1 ').trim()}.`:''}\nLa fattura le sarà inviata al ricevimento del pagamento.\n${meName()}`;
+    const b=$('#pfTg');b.disabled=true;b.textContent='Invio…';await pfReady();
+    try{await api('/api/telegram/proforma',{method:'POST',body:{...x.body,caption}});x.sel.forEach(a=>a.pfAt=T);save();toast('Pre-fattura inviata su Telegram');b.textContent='Inviata ✓'}
+    catch(e){toast(e.message);b.disabled=false;b.textContent='Invia pre-fattura su Telegram'}};
   const sh=$('#mform'); // il form viene ricreato a ogni apertura: niente ascoltatori duplicati
   sh.addEventListener('change',e=>{if(e.target.name==='sel')recalc()});
   sh.addEventListener('input',e=>{if(['xd','xq','xp'].includes(e.target.name))recalc()});
@@ -2054,6 +2079,8 @@ function meForm(){
     <label class="span2">Iscrizione all’albo<input name="albo" id="me-albo" value="${esc(m.albo)}"></label>
     ${addrFields('me',m,'Indirizzo per le fatture (sede o domicilio fiscale)')}
     ${fld('tel','Cellulare (per le notifiche Telegram)',m.tel||'','tel','autocomplete="tel" placeholder="Es. 333 1234567"')}${fld('piva','Partita IVA',m.piva,'text','inputmode="numeric" maxlength="11"')}
+    <label class="span2">IBAN per i pagamenti <span class="muted small" style="font-weight:400">(compare nella pre-fattura)</span><input name="iban" id="me-iban" value="${esc(m.iban||'')}" placeholder="IT00 X000 0000 0000 0000 0000 000" autocomplete="off" spellcheck="false" style="text-transform:uppercase"></label>
+    <label class="span2">Intestatario del conto <span class="muted small" style="font-weight:400">(se diverso dal tuo nome)</span><input name="ibanNome" id="me-ibanNome" value="${esc(m.ibanNome||'')}"></label>
     <label>Regime fiscale<select name="regime" id="me-regime">${opt('forfettario','Forfettario',m.regime)}${opt('ordinario','Ordinario',m.regime)}</select></label>
     ${fld('tariffa','Tariffa seduta (€)',m.tariffa,'number','min="0"')}${fld('tariffaVal','Tariffa valutazione (€)',m.tariffaVal,'number','min="0"')}
     ${fld('cassa','Contributo integrativo (%)',m.cassa,'number','min="0" max="10" step="0.5"')}${fld('cassaNome','Dicitura in fattura',m.cassaNome)}
@@ -2064,6 +2091,8 @@ function meForm(){
     if(f.piva&&!/^\d{11}$/.test(f.piva)){toast('La partita IVA deve avere 11 cifre');return false}
     if(addrBad(f)){toast(addrBad(f));return false}
     if(f.tel&&f.tel.replace(/\D/g,'').length<6){toast('Controlla il numero di cellulare');return false}
+    const iban=(f.iban||'').replace(/\s/g,'').toUpperCase();if(iban&&!ibanOk(iban)){toast('L’IBAN non è corretto: controllalo');return false}
+    m.iban=iban;m.ibanNome=(f.ibanNome||'').trim();
     Object.assign(m,addrData(f),{tel:(f.tel||'').trim(),titolo:f.titolo,professione:f.professione,nome:f.nome.trim(),cognome:f.cognome.trim(),qualifica:f.qualifica.trim(),albo:f.albo.trim(),piva:f.piva,regime:f.regime,tariffa:+f.tariffa||0,tariffaVal:+f.tariffaVal||0,cassa:+f.cassa||0,cassaNome:f.cassaNome.trim(),prest:f.prest.trim()||P_().prest});
     toast('Dati aggiornati · valgono per le prossime fatture');
   });

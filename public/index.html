@@ -137,6 +137,8 @@ main{padding-block:26px 60px;padding-inline:clamp(16px,3vw,36px);min-width:0;dis
 .grow{flex:1;min-width:0}
 .tbl-wrap{overflow-x:auto}
 .billtabs{margin:-4px 0 14px}
+.fixopts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.fixopt{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);color:var(--fg);font:inherit;cursor:pointer}.fixopt:hover{border-color:var(--fg)}
+@media (max-width:640px){.fixopts{grid-template-columns:minmax(0,1fr)}}
 .newpt{border:1px dashed var(--line);border-radius:var(--r);padding:10px 12px;background:var(--surface-2)}
 .helpgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .helpcard{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);color:var(--fg);text-decoration:none}
@@ -930,7 +932,7 @@ function seed(prof,st){const L=prof==='logopedia',N=prof==='neuropsicomotricita'
   patients.forEach(p=>{delete p.slots;delete p.w0;delete p._val;delete p._tipo;delete p._dur});
   return db;
 }
-function emptyDB(me,studio){return {me,studi:[studio],patients:[],appts:[],notes:[],tests:[],invoices:[],pers:[]}}
+function emptyDB(me,studio){return {me,studi:[studio],patients:[],appts:[],notes:[],tests:[],invoices:[],pers:[],credits:[]}}
 
 /* ---------- tariffe e fatture ---------- */
 const priceOf=(a,me)=>a.type==='Valutazione'?me.tariffaVal:me.tariffa;
@@ -1040,12 +1042,12 @@ function vToday(){
   const W0=iso(monday(TODAY)),W1=iso(addDays(monday(TODAY),6));
   const week=DB.appts.filter(a=>a.date>=W0&&a.date<=W1&&inStudio(a)&&a.status!=='disdetto');
   const ub=unbilled();const ubTot=ub.reduce((s,a)=>s+priceOf(a,DB.me),0);
-  const ym=T.slice(0,7);const incassato=DB.invoices.filter(i=>i.paid&&i.date.slice(0,7)===ym&&inStudio(i)).reduce((s,i)=>s+i.tot,0);
+  const ym=T.slice(0,7);const incassato=DB.invoices.filter(i=>!i.storno&&i.paid&&i.date.slice(0,7)===ym&&inStudio(i)).reduce((s,i)=>s+i.tot,0);
   const noCons=DB.patients.filter(p=>inStudio(p)&&!consensoOk(p));
   const tgCancel=DB.appts.filter(a=>inStudio(a)&&a.status==='prenotato'&&a.date>=T&&TG.sent&&TG.sent[a.id]&&TG.sent[a.id].status==='disdetta');
   const lim=iso(addDays(TODAY,-14));
   const noNote=DB.appts.filter(a=>inStudio(a)&&a.status==='svolto'&&a.date>=lim&&a.date<=T&&!DB.notes.some(n=>n.apptId===a.id));
-  const unpaid=DB.invoices.filter(i=>!i.paid&&inStudio(i));
+  const unpaid=DB.invoices.filter(i=>!i.storno&&!i.paid&&inStudio(i));
   const where=studiDelGiorno(T);
   return `<div class="head"><div><div class="eyebrow">${S.studio==='tutti'?'Tutti gli studi':esc(studio(S.studio).nome)}</div><h1 class="dayh"><span class="dd">${cap(GIORNI[wd(T)])}</span> <span class="dn">${TODAY.getDate()}</span> <span class="dm">${MESI[TODAY.getMonth()]}<span class="dy"> ${TODAY.getFullYear()}</span></span><time class="dclock" id="clock" aria-label="Ora attuale">${nowHM()}</time></h1>
     <div class="sede-where">${where.length?where.map(s=>`<span class="chip sede" style="${sCol(s.id)}"><span class="dot"></span>${esc(s.nome)} · ${s.orari[wd(T)].join('–')}</span>`).join(''):'<span class="muted">Oggi non hai orari di studio.</span>'}</div></div>
@@ -1219,17 +1221,17 @@ function tInv(p){
 }
 function invTable(is,showPt=true){
   return `<div class="tbl-wrap"><table><thead><tr><th>Numero</th><th>Data</th>${showPt?'<th>Paziente</th>':''}<th>Studio</th><th class="r">Totale</th><th>Sistema TS</th><th>Stato</th></tr></thead><tbody>
-  ${is.map(i=>`<tr class="click" data-act="inv" data-id="${i.id}"><td class="mono">${i.num}</td><td class="num">${fmtD(i.date)}</td>${showPt?`<td>${esc(full(pat(i.patientId)))}</td>`:''}<td>${esc(studio(i.studioId).nome)}</td><td class="r num">${euro(i.tot)}</td><td>${i.ts?'<span class="chip">Da inviare</span>':'<span class="chip">Opposto</span>'}</td><td>${i.paid?'<span class="chip good">Pagata</span>':'<span class="chip bad">Da incassare</span>'}</td></tr>`).join('')||`<tr><td colspan="7" class="empty">Nessuna fattura.</td></tr>`}</tbody></table></div>`;
+  ${is.map(i=>`<tr class="click" data-act="inv" data-id="${i.id}"><td class="mono">${i.num}</td><td class="num">${fmtD(i.date)}</td>${showPt?`<td>${esc(full(pat(i.patientId)))}</td>`:''}<td>${esc(studio(i.studioId).nome)}</td><td class="r num">${euro(i.tot)}</td><td>${i.ts?'<span class="chip">Da inviare</span>':'<span class="chip">Opposto</span>'}</td><td>${i.storno?'<span class="chip">Stornata</span>':i.paid?'<span class="chip good">Pagata</span>':'<span class="chip bad">Da incassare</span>'}</td></tr>`).join('')||`<tr><td colspan="7" class="empty">Nessuna fattura.</td></tr>`}</tbody></table></div>`;
 }
 
 /* ---------- Fatturazione ---------- */
 function vBilling(){
   const ym=T.slice(0,7);
-  const all=DB.invoices.filter(inStudio);
-  const month=all.filter(i=>i.date.slice(0,7)===ym);
-  const unpaid=all.filter(i=>!i.paid);
+  const all=DB.invoices.filter(inStudio),valid=all.filter(i=>!i.storno);
+  const month=valid.filter(i=>i.date.slice(0,7)===ym);
+  const unpaid=valid.filter(i=>!i.paid);
   const ub=unbilled();const byP={};ub.forEach(a=>(byP[a.patientId]=byP[a.patientId]||[]).push(a));
-  const shown=all.filter(i=>S.invFilter==='tutte'||(S.invFilter==='aperte'?!i.paid:i.paid)).sort((a,b)=>b.date.localeCompare(a.date));
+  const shown=all.filter(i=>S.invFilter==='tutte'||(S.invFilter==='aperte'?!i.paid&&!i.storno:i.paid)).sort((a,b)=>b.date.localeCompare(a.date));
   const tabs=`<div class="pills billtabs">${[['fatture','Fatture'],['sts','Sistema Tessera Sanitaria']].map(([k,l])=>`<button class="pill" data-act="billTab" data-v="${k}" aria-pressed="${(S.bill||'fatture')===k}">${l}</button>`).join('')}</div>`;
   if(S.bill==='sts')return `<div class="head"><div><div class="eyebrow">Regime ${DB.me.regime} · P. IVA <span class="mono">${esc(DB.me.piva)||'—'}</span></div><h1>Fatturazione</h1></div></div>${tabs}${vSts()}`;
   return `<div class="head"><div><div class="eyebrow">Regime ${DB.me.regime} · P. IVA <span class="mono">${esc(DB.me.piva)||'—'}</span></div><h1>Fatturazione</h1></div></div>${tabs}
@@ -1237,7 +1239,7 @@ function vBilling(){
     <div class="stat"><span>Fatturato ${MESI[TODAY.getMonth()]}</span><b>${euro(month.reduce((s,i)=>s+i.tot,0))}</b></div>
     <div class="stat"><span>Da incassare (${unpaid.length})</span><b>${euro(unpaid.reduce((s,i)=>s+i.tot,0))}</b></div>
     <div class="stat"><span>Prestazioni da fatturare</span><b>${ub.length}</b></div>
-    <div class="stat"><span>Fatturato ${TODAY.getFullYear()}</span><b>${euro(all.filter(i=>i.date.slice(0,4)===T.slice(0,4)).reduce((s,i)=>s+i.tot,0))}</b></div>
+    <div class="stat"><span>Fatturato ${TODAY.getFullYear()}</span><b>${euro(valid.filter(i=>i.date.slice(0,4)===T.slice(0,4)).reduce((s,i)=>s+i.tot,0))}</b></div>
   </div>
   <section class="panel"><header><h2>Prestazioni da fatturare</h2><span class="muted" style="font-size:.85rem">Le assenze non disdettate sono fatturabili</span></header>
     ${Object.keys(byP).length?`<ul class="list">${Object.entries(byP).map(([pid,as])=>{const p=pat(pid);const c=calcInv(as.map(a=>lineOf(a,DB.me)),DB.me.cassa);return `<li style="${sCol(as[0].studioId)};flex-wrap:wrap"><span class="dot"></span><div class="grow"><b>${esc(full(p))}</b><div class="muted" style="font-size:.85rem">${as.length} ${as.length>1?'prestazioni':'prestazione'} · ${esc(studio(as[0].studioId).nome)} · dal ${fmtD(as[0].date)}${(()=>{const d=as.map(a=>a.pfAt).filter(Boolean).sort().pop();return d?` · <b>pre-fattura inviata il ${fmtD(d)}</b>`:''})()}</div></div><span class="num">${euro(c.tot)}</span><button class="btn small primary" data-act="newInv" data-p="${pid}">Emetti</button>
@@ -1246,6 +1248,8 @@ function vBilling(){
   ${(()=>{const nb=DB.appts.filter(a=>resa(a)&&!a.invoiceId&&a.date<=T&&inStudio(a)&&noBillWhy(a)).sort((a,b)=>b.date.localeCompare(a.date));if(!nb.length)return'';const sh=S.nbAll?nb:nb.slice(0,8);
     return `<section class="panel"><header><h2>Non da fatturare</h2><span class="muted" style="font-size:.85rem">${nb.length} ${nb.length===1?'prestazione resa che non andrà':'prestazioni rese che non andranno'} in fattura</span></header><ul class="list">${sh.map(a=>{const p=pat(a.patientId);return `<li style="${sCol(a.studioId)}"><span class="dot"></span><div class="grow"><a href="#" data-act="appt" data-id="${a.id}"><b>${esc(full(p))}</b></a><div class="muted" style="font-size:.85rem">${cap(fmtLong(a.date))} · ${a.type} · ${esc(noBillWhy(a))}${!a.noBill&&p.noBill?' (impostato sul paziente)':''}</div></div>${a.noBill?`<button type="button" class="btn small" data-act="reBill" data-id="${a.id}">Rimetti da fatturare</button>`:`<button type="button" class="btn small" data-act="openPt" data-id="${p.id}">Scheda paziente</button>`}</li>`}).join('')}</ul>${nb.length>sh.length?`<p style="margin:0;padding:8px 16px 14px"><button type="button" class="linkbtn" data-act="nbAll">Mostra tutte (${nb.length})</button></p>`:''}</section>`})()}
   <section class="panel"><header><h2>Fatture emesse</h2><div class="pills">${[['tutte','Tutte'],['aperte','Da incassare'],['pagate','Pagate']].map(([k,l])=>`<button class="pill" data-act="invF" data-v="${k}" aria-pressed="${S.invFilter===k}">${l}</button>`).join('')}</div></header>${invTable(shown)}</section>
+  ${(DB.credits||[]).filter(inStudio).length?`<section class="panel"><header><h2>Note di credito</h2></header><div class="tbl-wrap"><table><thead><tr><th>Numero</th><th>Data</th><th>Paziente</th><th>Storno della fattura</th><th class="r">Importo</th></tr></thead><tbody>
+    ${(DB.credits||[]).filter(inStudio).sort((a,b)=>b.date.localeCompare(a.date)).map(c=>`<tr class="click" data-act="credit" data-id="${c.id}"><td class="mono">${esc(c.num)}</td><td class="num">${fmtD(c.date)}</td><td>${esc(full(pat(c.patientId)))}</td><td class="mono">${esc(c.refNum)} del ${fmtD(c.refDate)}</td><td class="r num">− ${euro(c.tot)}</td></tr>`).join('')}</tbody></table></div></section>`:''}
   <p class="muted small" style="margin:0;max-width:75ch">Le fatture per prestazioni sanitarie ai pazienti privati si emettono in formato cartaceo o PDF, non come fattura elettronica. I dati di spesa vanno trasmessi al Sistema Tessera Sanitaria, salvo opposizione del paziente.</p>`;
 }
 
@@ -1255,13 +1259,14 @@ function vBilling(){
 const stsPay=i=>i.paidDate||i.date;
 const stsNat=i=>(i.regime||DB.me.regime)==='forfettario'?'N2.2':'N4';
 function stsDeadline(y){const d=new Date(y+1,0,31);const g=d.getDay();if(g===0)d.setDate(d.getDate()+1);if(g===6)d.setDate(d.getDate()+2);return d}
-function stsRows(y){return DB.invoices.filter(i=>i.paid&&stsPay(i).slice(0,4)===String(y)).sort((a,b)=>(stsPay(a)+a.num).localeCompare(stsPay(b)+b.num))}
+function stsRows(y){return DB.invoices.filter(i=>!i.storno&&i.paid&&stsPay(i).slice(0,4)===String(y)).sort((a,b)=>(stsPay(a)+a.num).localeCompare(stsPay(b)+b.num))}
 function vSts(){
   const years=[...new Set(DB.invoices.filter(i=>i.paid).map(i=>+stsPay(i).slice(0,4)))].sort((a,b)=>b-a);
   const cy=TODAY.getFullYear();const def=TODAY.getMonth()===0&&years.includes(cy-1)?cy-1:cy;
   const y=S.stsY&&years.includes(S.stsY)?S.stsY:(years.includes(def)?def:(years[0]||cy));
   const all=stsRows(y);const todo=all.filter(i=>!i.stsAt);const list=S.stsAll?all:todo;
-  const unpaid=DB.invoices.filter(i=>!i.paid&&i.date.slice(0,4)===String(y));
+  const unpaid=DB.invoices.filter(i=>!i.storno&&!i.paid&&i.date.slice(0,4)===String(y));
+  const annul=DB.invoices.filter(i=>i.storno&&i.paid&&i.stsAt&&stsPay(i).slice(0,4)===String(y));
   const noCf=all.filter(i=>i.ts!==false&&!(pat(i.patientId)||{}).cf);
   const noDate=all.filter(i=>!i.paidDate);
   const dl=stsDeadline(y);const days=Math.ceil((dl-TODAY)/864e5);
@@ -1284,7 +1289,8 @@ function vSts(){
       <div class="kpi"><div class="l">Totale spese</div><div class="v">${euro(tot)}</div><div class="d">bolli compresi</div></div>
       <div class="kpi"><div class="l">Con opposizione</div><div class="v">${all.filter(i=>i.ts===false).length}</div><div class="d">si inviano senza codice fiscale</div></div>
       <div class="kpi"><div class="l">Scadenza invio</div><div class="v">${dl.getDate()} ${MESI[dl.getMonth()].slice(0,3)} ${dl.getFullYear()}</div><div class="d">${days>0?`tra ${days} giorni`:days===0?'oggi':'scaduta'}</div></div></div>
-    ${noCf.length||noDate.length||unpaid.length?`<div class="body" style="display:flex;flex-direction:column;gap:6px">
+    ${noCf.length||noDate.length||unpaid.length||annul.length?`<div class="body" style="display:flex;flex-direction:column;gap:6px">
+      ${annul.length?`<div class="callout warn"><b>${annul.length===1?'Una fattura già inserita sul portale è stata stornata':annul.length+' fatture già inserite sul portale sono state stornate'}:</b> ${annul.map(i=>`n. ${esc(i.num)}`).join(', ')}. Sul portale del Sistema TS cancella il documento oppure registra il rimborso.</div>`:''}
       ${noCf.length?`<div class="callout"><b>${noCf.length} ${noCf.length===1?'paziente senza':'pazienti senza'} codice fiscale:</b> ${noCf.map(i=>`<a href="#" data-act="openPt" data-id="${i.patientId}">${esc(full(pat(i.patientId)))}</a>`).join(', ')}. Aggiungilo nella scheda prima dell’invio.</div>`:''}
       ${noDate.length?`<div class="callout"><b>${noDate.length} ${noDate.length===1?'fattura pagata':'fatture pagate'} senza data del pagamento:</b> uso la data della fattura. Se è diversa, aprila e correggila (conta l’anno del pagamento).</div>`:''}
       ${unpaid.length?`<div class="callout"><b>${unpaid.length} ${unpaid.length===1?'fattura del':'fatture del'} ${y} non ${unpaid.length===1?'risulta pagata':'risultano pagate'}:</b> non ${unpaid.length===1?'compare':'compaiono'} qui finché non ${unpaid.length===1?'la segni':'le segni'} come ${unpaid.length===1?'pagata':'pagate'}. Si comunicano nell’anno in cui vengono pagate.</div>`:''}</div>`:''}
@@ -1767,18 +1773,18 @@ async function tgLinkModal(p){let r;try{r=await api('/api/telegram/link',{method
     `<button type="button" class="btn" data-act="close">Chiudi</button><button type="button" class="btn primary" data-act="tgCheck">Controlla il collegamento</button>`)}
 
 /* ---------- fatture in PDF ---------- */
-async function invoicePdf(id,mode){
+async function invoicePdf(id,mode,nc=false){
   if(dirty||saving){clearTimeout(saveTimer);await flush()}
-  const i=DB.invoices.find(x=>x.id===id),p=pat(i.patientId);
-  if(mode==='open'){window.open('/api/invoices/'+id+'.pdf','_blank','noopener');return}
-  const name=`Fattura-${i.num.replace('/','-')}-${(p.cognome||'').replace(/[^A-Za-z0-9]/g,'')}.pdf`;
+  const i=(nc?DB.credits:DB.invoices).find(x=>x.id===id),p=pat(i.patientId),base=nc?'/api/credits/':'/api/invoices/';
+  if(mode==='open'){window.open(base+id+'.pdf','_blank','noopener');return}
+  const name=`${nc?'NotaCredito':'Fattura'}-${i.num.replace(/[^A-Za-z0-9]+/g,'-')}-${(p.cognome||'').replace(/[^A-Za-z0-9]/g,'')}.pdf`;
   const save=blob=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000)};
   let blob;
-  try{const r=await fetch('/api/invoices/'+id+'.pdf?download=1',{credentials:'same-origin'});if(!r.ok)throw new Error('PDF non disponibile');blob=await r.blob()}
+  try{const r=await fetch(base+id+'.pdf?download=1',{credentials:'same-origin'});if(!r.ok)throw new Error('PDF non disponibile');blob=await r.blob()}
   catch(e){toast(e.message);return}
   if(mode!=='email'){save(blob);toast('PDF scaricato nella cartella Download');return}
-  const subj=`Fattura n. ${i.num} – ${meName()}`;
-  const body=`Gentile ${p.tutori&&ageOf(p.nascita)<18&&p.tutori[0]?p.tutori[0].nome:full(p)},\n\nin allegato la fattura n. ${i.num} del ${fmtD(i.date)}, di importo ${euro(i.tot)}.\n\nCordiali saluti\n${meName()}`;
+  const subj=`${nc?'Nota di credito':'Fattura'} n. ${i.num} – ${meName()}`;
+  const body=`Gentile ${p.tutori&&ageOf(p.nascita)<18&&p.tutori[0]?p.tutori[0].nome:full(p)},\n\nin allegato ${nc?`la nota di credito n. ${i.num} del ${fmtD(i.date)}, che annulla la fattura n. ${i.refNum}`:`la fattura n. ${i.num} del ${fmtD(i.date)}, di importo ${euro(i.tot)}`}.\n\nCordiali saluti\n${meName()}`;
   const to=p.email||'';
   let file=null,canShare=false;
   try{file=new File([blob],name,{type:'application/pdf'});canShare=!!(navigator.canShare&&navigator.canShare({files:[file]}))}catch(e){}
@@ -2112,7 +2118,8 @@ function invDetail(id){
     :'Operazione esente IVA ai sensi dell’art. 10, c. 1, n. 18, DPR 633/1972. ')
     +(i.bollo?'Imposta di bollo da € 2,00 assolta sull’originale per importi superiori a € 77,47. ':'')
     +(i.ts?'Spesa sanitaria da trasmettere al Sistema Tessera Sanitaria.':'Il paziente si è opposto alla trasmissione dei dati al Sistema Tessera Sanitaria.');
-  modal(`Fattura ${i.num}`,`<div class="inv">
+  const nc=i.storno&&(DB.credits||[]).find(c=>c.id===i.storno.ncId);
+  modal(`Fattura ${i.num}`,`${nc?`<p class="callout" style="margin:0"><b>Fattura stornata</b> con la nota di credito <a href="#" data-act="credit" data-id="${nc.id}">n. ${esc(nc.num)}</a> del ${fmtD(nc.date)}${nc.reason?` · ${esc(nc.reason)}`:''}.</p>`:''}${i.edits&&i.edits.length?`<p class="muted small" style="margin:0">Dati corretti il ${i.edits.map(e=>fmtD(e.date)).join(', ')}.</p>`:''}<div class="inv">
     <div class="top"><div><b>${esc(meName())}</b><br><span class="muted">${esc(m.qualifica)}<br>${esc(m.albo)}<br>${(i.fromAddr??addrOf(m))?esc(i.fromAddr??addrOf(m))+'<br>':''}P. IVA <span class="mono">${esc(m.piva)}</span><br>Prestazione resa presso: ${esc(st.nome)}${st.indirizzo?`, ${esc(st.indirizzo)}`:''}${i.lines.some(l=>{const x=DB.appts.find(y=>y.id===l.apptId);return x&&x.online})?' · anche in modalità online (videochiamata)':''}</span></div>
     <div style="text-align:right"><div class="eyebrow">Fattura n.</div><b class="mono" style="font-size:1.1rem">${i.num}</b><br><span class="muted">del ${fmtD(i.date)}</span></div></div>
     <div><div class="eyebrow">Intestata a</div>${esc(full(p))}${p.cf?` · C.F. <span class="mono">${esc(p.cf)}</span>`:''}${(i.toAddr??addrOf(p))?`<br><span class="muted">${esc(i.toAddr??addrOf(p))}</span>`:''}${ageOf(p.nascita)<18&&p.tutori[0]?`<br><span class="muted">Pagamento a cura di ${esc(p.tutori[0].nome)}</span>`:''}</div>
@@ -2127,11 +2134,68 @@ function invDetail(id){
     <div class="fgrid" id="iPayWrap" ${i.paid?'':'hidden'}><label>Data del pagamento<input type="date" name="paidDate" value="${i.paidDate||(i.paid?i.date:T)}" max="${T}"></label>
       <label>Modalità<select name="trac">${opt('si','Tracciabile (bonifico, carta, bancomat)',i.trac===false?'no':'si')}${opt('no','Contanti',i.trac===false?'no':'si')}</select></label>
       <p class="span2 muted small" style="margin:0">Servono per il Sistema Tessera Sanitaria: le spese si comunicano in base alla data del pagamento. Se il pagamento è anche solo in parte in contanti, scegli Contanti.</p></div>`,
-    `<button type="button" class="btn" data-act="pdfOpen" data-id="${i.id}">Apri PDF</button><button type="button" class="btn" data-act="pdfDown" data-id="${i.id}">Scarica PDF</button><button type="button" class="btn" data-act="pdfMail" data-id="${i.id}">Invia per email</button><button type="button" class="btn" data-act="openPt" data-id="${p.id}">Scheda paziente</button><button class="btn primary">Salva</button>`,
+    `<button type="button" class="btn" data-act="pdfOpen" data-id="${i.id}">Apri PDF</button><button type="button" class="btn" data-act="pdfDown" data-id="${i.id}">Scarica PDF</button><button type="button" class="btn" data-act="pdfMail" data-id="${i.id}">Invia per email</button><button type="button" class="btn" data-act="openPt" data-id="${p.id}">Scheda paziente</button>${i.storno?'':`<button type="button" class="btn" data-act="invFix" data-id="${i.id}">Correggi</button>`}<button class="btn primary">Salva</button>`,
     f=>{i.paid=!!f.paid;if(i.paid){if(f.paidDate&&f.paidDate<i.date){toast('Il pagamento non può essere precedente alla fattura');return false}i.paidDate=f.paidDate||T;i.trac=f.trac!=='no'}else{delete i.paidDate;delete i.trac;delete i.stsAt}
       toast(i.paid?'Fattura segnata come pagata':'Fattura aggiornata')});
   $('#iPaid').addEventListener('change',e=>{$('#iPayWrap').hidden=!e.target.checked});
 }
+/* ---------- Correzione di una fattura emessa ----------
+   Due strade: correggere i dati descrittivi (errori di battitura, indirizzo) senza toccare numero, data e importi;
+   oppure annullarla con una nota di credito e, se serve, emetterne una nuova. */
+function invFix(id){
+  const i=DB.invoices.find(x=>x.id===id);if(!i||i.storno)return;
+  modal(`Correggi la fattura ${esc(i.num)}`,`<p style="margin:0">Una fattura emessa non si cancella: si corregge in uno di questi due modi.</p>
+    <div class="fixopts">
+      <button type="button" class="fixopt" data-act="invEdit" data-id="${i.id}"><b>Correggi i dati</b><span class="muted small">Errori di battitura nelle descrizioni o nell’indirizzo del paziente. Numero, data e importi non cambiano. Da usare prima di consegnare la fattura.</span></button>
+      <button type="button" class="fixopt" data-act="invStorno" data-id="${i.id}"><b>Annulla con nota di credito</b><span class="muted small">Importi o prestazioni sbagliati, paziente sbagliato, fattura già consegnata. Si emette una nota di credito che annulla la fattura; poi puoi emetterne una nuova.</span></button>
+    </div>`,`<button type="button" class="btn" data-act="inv" data-id="${i.id}">Indietro</button>`);
+}
+function invEditForm(id){
+  const i=DB.invoices.find(x=>x.id===id),p=pat(i.patientId);
+  modal(`Correggi i dati · fattura ${esc(i.num)}`,`<p class="callout" style="margin:0">Cambiano solo le scritte. <b>Numero, data e importi restano uguali</b>: per quelli serve la nota di credito. Se hai già consegnato la fattura al paziente, inviagli quella corretta.</p>
+    <label class="fl">Indirizzo del paziente in fattura<input name="toAddr" value="${esc(i.toAddr??addrOf(p))}"></label>
+    <div class="eyebrow">Descrizioni delle righe</div>
+    ${i.lines.map((l,k)=>`<label class="fl"><span class="muted small">Riga ${k+1} · ${euro(l.amount)}</span><input name="l${k}" value="${esc(l.desc)}" maxlength="200" required></label>`).join('')}
+    ${!p.cf?'<p class="muted small" style="margin:0">Il codice fiscale del paziente si corregge nella sua scheda: la fattura usa sempre quello aggiornato.</p>':''}`,
+    `<button type="button" class="btn" data-act="invFix" data-id="${i.id}">Indietro</button><button class="btn primary">Salva le correzioni</button>`,
+    f=>{const changed=[];const addr=(f.toAddr||'').trim();if(addr!==(i.toAddr??addrOf(p)))changed.push('indirizzo');
+      const lines=i.lines.map((l,k)=>{const d=(f['l'+k]||'').trim();if(!d)return null;if(d!==l.desc)changed.push('riga '+(k+1));return {...l,desc:d}});
+      if(lines.some(x=>!x)){toast('Le descrizioni non possono restare vuote');return false}
+      if(!changed.length){toast('Nessuna modifica');return false}
+      i.toAddr=addr;i.lines=lines;(i.edits=i.edits||[]).push({date:T,what:changed.join(', ')});
+      setTimeout(()=>invDetail(i.id),0);toast('Fattura corretta: '+changed.join(', '))});
+}
+function invStornoForm(id){
+  const i=DB.invoices.find(x=>x.id===id),p=pat(i.patientId);const linked=DB.appts.filter(a=>a.invoiceId===i.id);
+  modal(`Nota di credito · fattura ${esc(i.num)}`,`<p style="margin:0">Viene emessa una <b>nota di credito</b> di ${euro(i.tot)} che annulla per intero la fattura n. ${esc(i.num)} del ${fmtD(i.date)} intestata a ${esc(full(p))}. La fattura resta nell’elenco come «Stornata».</p>
+    <label class="fl">Motivo<select name="reason">${['Errore negli importi','Prestazioni sbagliate','Intestatario sbagliato','Prestazione non dovuta','Altro'].map(m=>opt(m,m,'Errore negli importi')).join('')}</select></label>
+    <label class="fl">Data della nota di credito<input type="date" name="date" value="${T}" min="${i.date}" max="${T}"></label>
+    ${linked.length?`<label class="check" style="border:0;padding:0"><input type="checkbox" name="rebill" checked><span>Rimetti le ${linked.length===1?'sedute':linked.length+' sedute'} tra quelle da fatturare<br><span class="muted small">Toglilo se non vanno più fatturate: verranno segnate «non da fatturare».</span></span></label>`:''}
+    ${i.paid&&i.stsAt?'<p class="callout warn" style="margin:0">Questa fattura è già stata inserita nel Sistema TS: dopo la nota di credito, sul portale cancella il documento oppure registra il rimborso.</p>':''}
+    ${i.paid?'<p class="muted small" style="margin:0">La fattura risultava pagata: se rifai la fattura, segna il pagamento su quella nuova.</p>':''}`,
+    `<button type="button" class="btn" data-act="invFix" data-id="${i.id}">Indietro</button><button class="btn primary" style="background:var(--bad);border-color:var(--bad)">Emetti la nota di credito</button>`,
+    f=>{const date=f.date||T;if(date<i.date||date>T){toast('La data deve essere tra quella della fattura e oggi');return false}
+      DB.credits=DB.credits||[];const n=DB.credits.filter(c=>c.date.slice(0,4)===date.slice(0,4)).length+1;
+      const c={id:uid(),num:`NC ${n}/${date.slice(0,4)}`,date,invoiceId:i.id,refNum:i.num,refDate:i.date,patientId:i.patientId,studioId:i.studioId,reason:f.reason||'',
+        lines:i.lines.map(l=>({...l})),imp:i.imp,contr:i.contr,bollo:i.bollo,tot:i.tot,cassa:i.cassa,cassaNome:i.cassaNome,regime:i.regime,fromAddr:i.fromAddr,toAddr:i.toAddr,ts:i.ts};
+      DB.credits.push(c);i.storno={ncId:c.id,date};
+      linked.forEach(a=>{a.invoiceId=null;if(!f.rebill&&linked.length)a.noBill='Fattura annullata con nota di credito'});
+      setTimeout(()=>creditDetail(c.id,true),0);toast(`Nota di credito ${c.num} emessa`)});
+}
+function creditDetail(id,fresh){
+  const c=(DB.credits||[]).find(x=>x.id===id),p=pat(c.patientId);
+  modal(`Nota di credito ${esc(c.num)}`,`<div class="inv">
+    <div class="top"><div><b>${esc(meName())}</b><br><span class="muted">${esc(DB.me.qualifica)}<br>P. IVA <span class="mono">${esc(DB.me.piva)}</span></span></div>
+    <div style="text-align:right"><div class="eyebrow">Nota di credito n.</div><b class="mono" style="font-size:1.1rem">${esc(c.num)}</b><br><span class="muted">del ${fmtD(c.date)}</span></div></div>
+    <div><div class="eyebrow">Intestata a</div>${esc(full(p))}${p.cf?` · C.F. <span class="mono">${esc(p.cf)}</span>`:''}</div>
+    <p style="margin:0">A storno totale della fattura <a href="#" data-act="inv" data-id="${c.invoiceId}">n. ${esc(c.refNum)}</a> del ${fmtD(c.refDate)}${c.reason?` · ${esc(c.reason)}`:''}.</p>
+    <table><tbody>${c.lines.map(l=>`<tr><td>${esc(l.desc)}</td><td class="r num">− ${euro(l.amount)}</td></tr>`).join('')}
+      <tr><td>${esc(c.cassaNome)}</td><td class="r num">− ${euro(c.contr)}</td></tr>${c.bollo?`<tr><td>Rimborso marca da bollo</td><td class="r num">− ${euro(c.bollo)}</td></tr>`:''}
+      <tr class="tot"><td>Totale</td><td class="r num">− ${euro(c.tot)}</td></tr></tbody></table></div>
+    ${fresh&&DB.appts.some(a=>a.patientId===c.patientId&&billable(a)&&!a.invoiceId&&a.date<=T)?'<p class="callout" style="margin:0">Le sedute sono di nuovo tra quelle da fatturare: puoi emettere subito la fattura corretta.</p>':''}`,
+    `<button type="button" class="btn" data-act="pdfOpenNc" data-id="${c.id}">Apri PDF</button><button type="button" class="btn" data-act="pdfDownNc" data-id="${c.id}">Scarica PDF</button><button type="button" class="btn" data-act="pdfMailNc" data-id="${c.id}">Invia per email</button>${fresh?`<button type="button" class="btn primary" data-act="newInv" data-p="${c.patientId}">Emetti la nuova fattura</button>`:'<button type="button" class="btn primary" data-act="close">Chiudi</button>'}`);
+}
+
 function studioForm(s){
   const x=s||{nome:'',indirizzo:'',nota:'',costo:{tipo:'nessuno',valore:0},col:COLORI.find(c=>!activeStudi().some(q=>q.col===c))||'--c5',orari:{}};
   modal(s?`Modifica · ${esc(s.nome)}`:'Nuovo studio',`<div class="fgrid">
@@ -2284,6 +2348,13 @@ document.addEventListener('click',e=>{
     case 'logoPick':$('#logoUp').click();break;
     case 'logoReset':removeLogo();break;
     case 'pdfOpen':invoicePdf(id,'open');break;
+    case 'pdfOpenNc':invoicePdf(id,'open',true);break;
+    case 'pdfDownNc':invoicePdf(id,'down',true);break;
+    case 'pdfMailNc':invoicePdf(id,'email',true);break;
+    case 'credit':creditDetail(id);break;
+    case 'invFix':invFix(id);break;
+    case 'invEdit':invEditForm(id);break;
+    case 'invStorno':invStornoForm(id);break;
     case 'pdfDown':invoicePdf(id,'down');break;
     case 'pdfMail':invoicePdf(id,'email');break;
     case 'bkRestore':backupRestoreForm();break;

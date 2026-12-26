@@ -82,14 +82,14 @@ const age = s => { if (!s) return 99; const b = new Date(s), t = new Date(); let
 
 // Fattura sanitaria in PDF a partire dai dati dell'app
 function invoicePdf(data, inv, logoJpeg, opt = {}) {
-  const pf = !!opt.proforma;
+  const pf = !!opt.proforma, nc = !!opt.credit;
   const me = data.me || {}, p = (data.patients || []).find(x => x.id === inv.patientId) || {}, st = (data.studi || []).find(x => x.id === inv.studioId) || {};
   const online = (inv.lines || []).some(l => { const a = (data.appts || []).find(x => x.id === l.apptId); return a && a.online; });
   const legal = pf ? 'Documento non valido ai fini fiscali. La fattura sarà emessa al ricevimento del pagamento.' : ((inv.regime === 'forfettario'
     ? 'Operazione effettuata ai sensi dell’art. 1, commi da 54 a 89, della Legge n. 190/2014 – Regime forfettario. Operazione non soggetta a ritenuta alla fonte a titolo di acconto ai sensi dell’art. 1, comma 67, L. n. 190/2014. '
     : 'Operazione esente IVA ai sensi dell’art. 10, c. 1, n. 18, DPR 633/1972. ')
     + (inv.bollo ? 'Imposta di bollo da € 2,00 assolta sull’originale per importi superiori a € 77,47. ' : '')
-    + (inv.ts ? 'Spesa sanitaria da trasmettere al Sistema Tessera Sanitaria.' : 'Il paziente si è opposto alla trasmissione dei dati al Sistema Tessera Sanitaria.'));
+    + (nc ? `Nota di credito a storno totale della fattura n. ${inv.refNum} del ${fmtD(inv.refDate)}${inv.reason ? ' (' + inv.reason + ')' : ''}.` : inv.ts ? 'Spesa sanitaria da trasmettere al Sistema Tessera Sanitaria.' : 'Il paziente si è opposto alla trasmissione dei dati al Sistema Tessera Sanitaria.'));
   const pg = new Page(); const L = 50, R = 545;
   let top = 792, image = null;
   if (logoJpeg) {
@@ -108,6 +108,11 @@ function invoicePdf(data, inv, logoJpeg, opt = {}) {
     pg.text(390, 792, 'PRE-FATTURA', { size: 18, font: 'F2' });
     pg.text(390, 772, 'Avviso di pagamento', { size: 11, font: 'F2' });
     pg.text(390, 757, 'del ' + fmtD(inv.date), { size: 10, gray: 0.3 });
+  } else if (nc) {
+    pg.text(390, 792, 'NOTA DI CREDITO', { size: 16, font: 'F2' });
+    pg.text(390, 772, 'N. ' + inv.num, { size: 11, font: 'F2' });
+    pg.text(390, 757, 'del ' + fmtD(inv.date), { size: 10, gray: 0.3 });
+    pg.text(390, 743, `Storno fattura n. ${inv.refNum}`, { size: 9, gray: 0.3 });
   } else {
     pg.text(390, 792, 'FATTURA', { size: 18, font: 'F2' });
     pg.text(390, 772, 'N. ' + inv.num, { size: 11, font: 'F2' });
@@ -127,14 +132,14 @@ function invoicePdf(data, inv, logoJpeg, opt = {}) {
   y -= 24;
   const row = (d, a, bold) => {
     const yy = pg.wrap(L + 8, y, d, 360, { size: 10, font: bold ? 'F2' : 'F1' });
-    pg.text(R - 92, y, '€', { size: 10, font: bold ? 'F2' : 'F1' }); pg.right(R - 8, y, num(a), { size: 10, font: bold ? 'F4' : 'F3' });
+    pg.text(R - 92, y, '€', { size: 10, font: bold ? 'F2' : 'F1' }); pg.right(R - 8, y, (nc ? '-' : '') + num(a), { size: 10, font: bold ? 'F4' : 'F3' });
     y = yy - 4; pg.line(L, y + 6, R, y + 6, 0.4, 0.85); y -= 6;
   };
   for (const l of inv.lines || []) row(l.desc, l.amount);
   row(inv.cassaNome || 'Contributo integrativo', inv.contr);
   if (inv.bollo) row('Rimborso marca da bollo', inv.bollo);
   y -= 2; pg.line(L, y + 14, R, y + 14, 1.2, 0);
-  pg.text(L + 8, y, 'TOTALE', { size: 11, font: 'F2' }); pg.text(R - 100, y, '€', { size: 12, font: 'F2' }); pg.right(R - 8, y, num(inv.tot), { size: 12, font: 'F4' });
+  pg.text(L + 8, y, 'TOTALE', { size: 11, font: 'F2' }); pg.text(R - 100, y, '€', { size: 12, font: 'F2' }); pg.right(R - 8, y, (nc ? '-' : '') + num(inv.tot), { size: 12, font: 'F4' });
   y -= 34;
   if (pf && me.iban) {
     pg.text(L, y, 'MODALITÀ DI PAGAMENTO', { size: 8, font: 'F2', gray: 0.45 }); y -= 15;
@@ -143,7 +148,7 @@ function invoicePdf(data, inv, logoJpeg, opt = {}) {
     y = pg.wrap(L, y, 'Causale: ' + (inv.causale || 'Saldo prestazioni'), R - L, { size: 10, gray: 0.3 }); y -= 12;
   }
   y = pg.wrap(L, y, legal, R - L, { size: 8.5, gray: 0.35 });
-  if (!pf) pg.text(L, 40, 'Fattura emessa in formato cartaceo/PDF: per le prestazioni sanitarie rese a persone fisiche non si emette la fattura elettronica.', { size: 7, gray: 0.55 });
+  if (!pf) pg.text(L, 40, (nc ? 'Nota di credito' : 'Fattura') + ' emessa in formato cartaceo/PDF: per le prestazioni sanitarie rese a persone fisiche non si emette la fattura elettronica.', { size: 7, gray: 0.55 });
   return build([pg], image);
 }
 module.exports = { invoicePdf };

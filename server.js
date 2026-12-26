@@ -401,6 +401,20 @@ async function api(req, res, url) {
     log('prefattura_pdf', ip, '');
     return send(res, 200, pf.pdf, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pf.filename}"`, 'Content-Security-Policy': "default-src 'none'" });
   }
+  // ---- nota di credito in PDF
+  const cm = url.match(/^\/api\/credits\/([A-Za-z0-9_-]{1,40})\.pdf$/);
+  if (cm && method === 'GET') {
+    const data = decrypt(q.doc.get().enc);
+    const c = (data.credits || []).find(i => i.id === cm[1]);
+    if (!c) return send(res, 404, { error: 'Nota di credito non trovata.' });
+    const lj = q.getMeta.get('logo_jpg');
+    const pdf = invoicePdf(data, c, lj ? Buffer.from(lj.value, 'base64') : null, { credit: true });
+    const p = (data.patients || []).find(x => x.id === c.patientId) || {};
+    const fname = `NotaCredito-${String(c.num).replace(/[^A-Za-z0-9]+/g, '-')}-${String(p.cognome || '').replace(/[^A-Za-z0-9]/g, '')}.pdf`;
+    const download = new URL(req.url, 'http://x').searchParams.has('download');
+    log('notacredito_pdf', ip, c.num);
+    return send(res, 200, pdf, { 'Content-Type': 'application/pdf', 'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${fname}"`, 'Content-Security-Policy': "default-src 'none'" });
+  }
   // ---- fattura in PDF
   const im = url.match(/^\/api\/invoices\/([A-Za-z0-9_-]{1,40})\.pdf$/);
   if (im && method === 'GET') {
@@ -530,6 +544,7 @@ function validDoc(x) {
   if (!x.me || typeof x.me !== 'object' || Array.isArray(x.me)) return false;
   for (const k of ['studi', 'patients', 'appts', 'notes', 'tests', 'invoices']) if (!Array.isArray(x[k])) return false;
   if (x.pers !== undefined && !Array.isArray(x.pers)) return false;
+  if (x.credits !== undefined && !Array.isArray(x.credits)) return false;
   return x.studi.length > 0;
 }
 /* ---------------- file statici ---------------- */

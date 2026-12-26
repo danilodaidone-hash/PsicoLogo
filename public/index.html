@@ -868,9 +868,11 @@ function seed(prof,st){const L=prof==='logopedia',N=prof==='neuropsicomotricita'
     notes.push({id:uid(),patientId:a.patientId,apptId:a.id,date:a.date,text:noteTxt[i%3]});
   });
   const groups={};
+  // prestazioni da fatturare: per un terzo dei pazienti le ultime 5 settimane (con pre-fattura già inviata), per un terzo le ultime 3, per gli altri l'ultima
+  const cut=pi=>iso(addDays(W0,pi%3===0?-35:pi%3===1?-21:-7));
   appts.filter(a=>(a.status==='svolto'||a.status==='assente')&&!a.noBill&&a.date<iso(W0)).forEach(a=>{
     const pi=patients.findIndex(p=>p.id===a.patientId);
-    if(pi%3===0&&a.date>=iso(addDays(W0,-7)))return;
+    if(a.date>=cut(pi)){if(pi%3===0&&a.date<iso(addDays(W0,-14)))a.pfAt=iso(addDays(W0,-10));return}
     const k=a.patientId+'|'+a.date.slice(0,7);(groups[k]=groups[k]||[]).push(a);
   });
   // impegni personali di esempio: supervisione ogni due settimane, qualche impegno sparso

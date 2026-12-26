@@ -180,6 +180,12 @@ input[type=search],.field{padding:8px 11px;border:1px solid var(--line);border-r
 .ev .t{font-family:var(--f-mono);font-size:.68rem;color:var(--muted)}
 .ev.disdetto{opacity:.5;text-decoration:line-through}
 .ev.assente{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--warn) 18%,var(--surface)) 0 6px,var(--surface) 6px 12px)}
+.ev.pers,.persday{--pc:var(--muted);background:repeating-linear-gradient(135deg,var(--surface-2) 0 7px,var(--surface) 7px 14px);border:1px solid var(--line);border-left:3px solid var(--muted);color:var(--fg)}
+.ev.pers:hover{background:var(--surface-2)}
+.persday{position:absolute;inset:0;z-index:0;border-radius:0;opacity:.9;pointer-events:none}
+.persday span{pointer-events:auto;cursor:pointer;position:sticky;top:0;display:inline-block;margin:4px;padding:2px 7px;background:var(--surface);border:1px solid var(--line);font-size:.74rem;font-weight:700;border-radius:3px}
+.list.today li.persli .dot{background:var(--muted)}
+.tl-time.allday{font-size:.78rem!important;line-height:1.2;white-space:normal;max-width:5.5em}
 .ev.svolto::after{content:"✓";position:absolute;top:3px;right:6px;color:var(--good);font-weight:700}
 .now{position:absolute;left:0;right:0;height:2px;background:var(--bad);z-index:1;pointer-events:none}
 .now::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--bad)}
@@ -840,7 +846,13 @@ function seed(prof,st){const L=prof==='logopedia',N=prof==='neuropsicomotricita'
     if(pi%3===0&&a.date>=iso(addDays(W0,-7)))return;
     const k=a.patientId+'|'+a.date.slice(0,7);(groups[k]=groups[k]||[]).push(a);
   });
-  const db={me,studi,patients,appts,notes,tests,invoices};
+  // impegni personali di esempio: supervisione ogni due settimane, qualche impegno sparso
+  const pers=[];const free=(d,st,du)=>!appts.some(a=>a.date===d&&a.status!=='disdetto'&&toMin(a.start)<toMin(st)+du&&toMin(a.start)+a.dur>toMin(st));
+  const pp=(d,titolo,start,dur,extra={})=>{if(d<=END&&!FESTE.includes(d.slice(5))&&(extra.allday||free(d,start,dur)))pers.push({id:uid(),date:d,titolo,start,dur,allday:false,nota:'',...extra})};
+  const sv=uid();for(let w=-6;w<=lastW;w+=2)pp(iso(addDays(W0,w*7+3)),'Supervisione','09:00',90,{nota:'Gruppo di supervisione clinica',serie:sv});
+  pp(iso(addDays(W0,1)),'Dentista','12:30',60);pp(iso(addDays(W0,7+4)),'Riunione al poliambulatorio','13:00',60);
+  pp(iso(addDays(W0,14+2)),'Corso di aggiornamento ECM','00:00',1440,{allday:true,nota:'Giornata di formazione'});pp(iso(addDays(W0,-3)),'Commercialista','11:00',60);
+  const db={me,studi,patients,appts,notes,tests,invoices,pers};
   Object.values(groups).sort((a,b)=>a.at(-1).date.localeCompare(b.at(-1).date)).forEach(list=>{
     const inv=makeInvoice(db,patients.find(p=>p.id===list[0].patientId),list,list.at(-1).date);
     inv.paid=inv.date<iso(addDays(W0,-10))||rnd()<.4;invoices.push(inv);
@@ -870,7 +882,7 @@ function seed(prof,st){const L=prof==='logopedia',N=prof==='neuropsicomotricita'
   patients.forEach(p=>{delete p.slots;delete p.w0});
   return db;
 }
-function emptyDB(me,studio){return {me,studi:[studio],patients:[],appts:[],notes:[],tests:[],invoices:[]}}
+function emptyDB(me,studio){return {me,studi:[studio],patients:[],appts:[],notes:[],tests:[],invoices:[],pers:[]}}
 
 /* ---------- tariffe e fatture ---------- */
 const priceOf=(a,me)=>a.type==='Valutazione'?me.tariffaVal:me.tariffa;
@@ -895,7 +907,7 @@ async function api(url,opts={}){
   if(!r.ok){const e=new Error(j.error||`Errore ${r.status}`);e.status=r.status;e.body=j;throw e}
   return j;
 }
-async function loadData(){const r=await api('/api/data');DB=r.data;VER=r.version;USERNAME=r.username;HAS_REC=!!r.hasRecovery;LAST_BACKUP=r.lastBackup||null}
+async function loadData(){const r=await api('/api/data');DB=r.data;if(DB&&!Array.isArray(DB.pers))DB.pers=[];VER=r.version;USERNAME=r.username;HAS_REC=!!r.hasRecovery;LAST_BACKUP=r.lastBackup||null}
 const setSync=(t,cls='')=>{const el=$('#sync');if(el){el.textContent=t;el.className='sync '+cls}};
 let dirty=false,saving=false,saveTimer=null;
 function save(){dirty=true;setSync('Salvataggio…','busy');clearTimeout(saveTimer);saveTimer=setTimeout(flush,500)}
@@ -911,7 +923,7 @@ async function flush(){
 window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue=''}});
 document.addEventListener('visibilitychange',async()=>{
   if(document.visibilityState!=='visible'||!S.logged||dirty||saving||!$('#modal').hidden)return;
-  try{const r=await api('/api/data');if(r.version!==VER){DB=r.data;VER=r.version;render()}}catch(e){if(e.status===401)showLogin('La sessione è scaduta: accedi di nuovo.')}
+  try{const r=await api('/api/data');if(r.version!==VER){DB=r.data;if(DB&&!Array.isArray(DB.pers))DB.pers=[];VER=r.version;render()}}catch(e){if(e.status===401)showLogin('La sessione è scaduta: accedi di nuovo.')}
   loadTG(true);
 });
 setInterval(()=>{if(S.logged&&document.visibilityState==='visible'&&!dirty&&!saving&&['oggi','agenda','paziente','profilo'].includes(S.view))loadTG(true)},90*1000);
@@ -968,6 +980,7 @@ function render(){if(!S.logged||!DB)return;applyUI();renderNav();const m=$('#mai
 /* ---------- Oggi ---------- */
 function vToday(){
   const today=DB.appts.filter(a=>a.date===T&&inStudio(a)).sort((a,b)=>a.start.localeCompare(b.start));
+  const persT=persOf(T);const items=[...today,...persT.map(x=>({...x,_pers:true}))].sort((a,b)=>(a.allday?'':a.start).localeCompare(b.allday?'':b.start));
   const W0=iso(monday(TODAY)),W1=iso(addDays(monday(TODAY),6));
   const week=DB.appts.filter(a=>a.date>=W0&&a.date<=W1&&inStudio(a)&&a.status!=='disdetto');
   const ub=unbilled();const ubTot=ub.reduce((s,a)=>s+priceOf(a,DB.me),0);
@@ -980,7 +993,7 @@ function vToday(){
   const where=studiDelGiorno(T);
   return `<div class="head"><div><div class="eyebrow">${S.studio==='tutti'?'Tutti gli studi':esc(studio(S.studio).nome)}</div><h1 class="dayh"><span class="dd">${cap(GIORNI[wd(T)])}</span> <span class="dn">${TODAY.getDate()}</span> <span class="dm">${MESI[TODAY.getMonth()]}<span class="dy"> ${TODAY.getFullYear()}</span></span><time class="dclock" id="clock" aria-label="Ora attuale">${nowHM()}</time></h1>
     <div class="sede-where">${where.length?where.map(s=>`<span class="chip sede" style="${sCol(s.id)}"><span class="dot"></span>${esc(s.nome)} · ${s.orari[wd(T)].join('–')}</span>`).join(''):'<span class="muted">Oggi non hai orari di studio.</span>'}</div></div>
-    <button class="btn primary" data-act="newAppt">Nuovo appuntamento</button></div>
+    <div class="row"><button class="btn" data-act="newPers">Impegno personale</button><button class="btn primary" data-act="newAppt">Nuovo appuntamento</button></div></div>
   ${backupDue()?`<div class="callout row" style="justify-content:space-between;align-items:center"><span><b>Promemoria settimanale:</b> scarica il backup dei tuoi dati. Ultimo backup: ${backupAgo()}.</span><button type="button" class="btn small primary" data-act="bkDown">Scarica il backup</button></div>`:''}
   <div class="stats">
     <div class="stat"><span>Appuntamenti oggi</span><b>${today.filter(a=>a.status!=='disdetto').length}</b></div>
@@ -990,7 +1003,9 @@ function vToday(){
   </div>
   <div class="two">
     <section class="panel"><header><h2>Appuntamenti di oggi</h2><button class="btn ghost small" data-act="go" data-v="agenda">Apri agenda</button></header>
-      ${today.length?`<ul class="list today">${(()=>{const nm=new Date().getHours()*60+new Date().getMinutes();let nowDone=false;return today.map(a=>{const p=pat(a.patientId);const nowLi=!nowDone&&toMin(a.start)>nm?(nowDone=true,`<li class="nowrow" aria-label="Adesso"><span>${pad(Math.floor(nm/60))}:${pad(nm%60)}</span></li>`):'';return nowLi+`<li class="${a.status!=='prenotato'?'done':''}" style="${sCol(a.studioId)}">
+      ${items.length?`<ul class="list today">${(()=>{const nm=new Date().getHours()*60+new Date().getMinutes();let nowDone=false;return items.map(a=>{const nowLi=!a.allday&&!nowDone&&toMin(a.start)>nm?(nowDone=true,`<li class="nowrow" aria-label="Adesso"><span>${pad(Math.floor(nm/60))}:${pad(nm%60)}</span></li>`):'';
+        if(a._pers)return nowLi+`<li class="persli ${!a.allday&&toMin(a.start)+a.dur<=nm?'done':''}"><span class="tl-time${a.allday?' allday':''}">${a.allday?'Tutto il giorno':a.start}</span><span class="dot"></span><div class="grow"><a href="#" data-act="pers" data-id="${a.id}"><b>${esc(a.titolo)}</b></a><div class="muted" style="font-size:.85rem">Impegno personale · ${persWhen(a)}${a.nota?' · '+esc(a.nota):''}</div></div></li>`;
+        const p=pat(a.patientId);return nowLi+`<li class="${a.status!=='prenotato'?'done':''}" style="${sCol(a.studioId)}">
         <span class="tl-time">${a.start}</span><span class="dot"></span>
         <div class="grow"><a href="#" data-act="openPt" data-id="${p.id}"><b>${esc(full(p))}</b></a> ${tgLabel(a)}<div class="muted" style="font-size:.85rem">${a.type} · ${esc(studio(a.studioId).nome)}${a.online?` · <b>online</b>${apptLink(a)?` · <a href="${esc(apptLink(a))}" target="_blank" rel="noopener">Apri videochiamata</a>`:''}`:''}</div></div>
         ${a.status==='prenotato'?`<div class="row"><button class="btn small" data-act="status" data-id="${a.id}" data-v="svolto">Svolto</button><button class="btn small" data-act="status" data-id="${a.id}" data-v="assente">Assente</button></div>`:stChip(a.status)}
@@ -1022,16 +1037,19 @@ function vAgenda(){
   const ev=DB.appts.filter(a=>days.includes(a.date)&&vis(a));
   const endD=parse(week[5]);
   const cols=days.map(d=>{
-    const list=ev.filter(a=>a.date===d).sort((a,b)=>toMin(a.start)-toMin(b.start));
+    const list=[...ev.filter(a=>a.date===d),...persOf(d).filter(x=>!x.allday).map(x=>({...x,_pers:true}))].sort((a,b)=>toMin(a.start)-toMin(b.start));
+    const allday=persOf(d).filter(x=>x.allday);
     let cluster=[],end=0;const out=[];
     const flush=()=>{const lanes=[];cluster.forEach(a=>{let l=lanes.findIndex(e=>e<=toMin(a.start));if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=toMin(a.start)+a.dur;a._l=l});cluster.forEach(a=>a._n=lanes.length);out.push(...cluster);cluster=[]};
     list.forEach(a=>{if(cluster.length&&toMin(a.start)>=end)flush();cluster.push(a);end=Math.max(end,toMin(a.start)+a.dur)});flush();
     const av=studiDelGiorno(d).filter(s=>S.filter.includes(s.id)&&(S.studio==='tutti'||s.id===S.studio)).map(s=>{const[o,c]=s.orari[wd(d)];const top=Math.max(0,(toMin(o)-H0*60)/60*PX),h=Math.min((H1-H0)*PX,(toMin(c)-H0*60)/60*PX)-top;return `<div class="avail" style="${sCol(s.id)};top:${top}px;height:${h}px"><span>${esc(s.nome)}</span></div>`}).join('');
-    return `<div class="daycol ${d===T?'today':''}" data-act="slot" data-d="${d}">${av}${d===T?'<div class="now" id="now" hidden></div>':''}${out.map(a=>{const p=pat(a.patientId),top=(toMin(a.start)-H0*60)/60*PX,h=a.dur/60*PX-2,w=100/a._n;
+    return `<div class="daycol ${d===T?'today':''}" data-act="slot" data-d="${d}">${av}${allday.map(x=>`<div class="persday" data-act="pers" data-id="${x.id}" title="${esc(x.titolo)} · tutto il giorno"><span>${esc(x.titolo)}</span></div>`).join('')}${d===T?'<div class="now" id="now" hidden></div>':''}${out.map(a=>{const top=Math.max(0,(toMin(a.start)-H0*60)/60*PX),h=Math.max(16,(Math.min(toMin(a.start)+a.dur,H1*60)-Math.max(toMin(a.start),H0*60))/60*PX-2),w=100/a._n;
+      if(a._pers)return `<div class="ev pers" data-act="pers" data-id="${a.id}" style="top:${top}px;height:${h}px;left:calc(${a._l*w}% + 3px);width:calc(${w}% - 6px)" title="${esc(a.titolo)} · ${persWhen(a)} · impegno personale"><b>${esc(a.titolo)}</b><span class="t">${a.start}–${persEnd(a)}</span></div>`;
+      const p=pat(a.patientId);
       const tr=TG.sent&&TG.sent[a.id];return `<div class="ev ${a.status}${a.online?' online':''}${tr?' tg-'+tr.status:''}" data-act="appt" data-id="${a.id}" style="${sCol(a.studioId)};top:${top}px;height:${h}px;left:calc(${a._l*w}% + 3px);width:calc(${w}% - 6px)" title="${esc(full(p))} · ${a.start} · ${esc(studio(a.studioId).nome)} · ${STATI[a.status][0]}${tr?' · Telegram: '+({inviato:'promemoria inviato',confermato:'confermato',disdetta:'chiede di disdire',errore:'promemoria non inviato'}[tr.status]||''):''}"><b>${esc(p.cognome)} ${esc(p.nome[0])}.</b><span class="t">${a.start} · ${a.online?'<span class="on">online</span> · ':''}${a.type==='Seduta'?esc(studio(a.studioId).nome):a.type}</span></div>`}).join('')}</div>`}).join('');
   const hours=[...Array(H1-H0)].map((_,i)=>`<span style="top:${i*PX}px">${pad(H0+i)}:00</span>`).join('');
   return `<div class="head"><div><div class="eyebrow">Settimana · ${S.studio==='tutti'?'tutti gli studi':esc(studio(S.studio).nome)}</div><h1>${W.getDate()} ${MESI[W.getMonth()].slice(0,3)} – ${endD.getDate()} ${MESI[endD.getMonth()].slice(0,3)} ${endD.getFullYear()}</h1></div>
-    <div class="row"><button class="btn" data-act="wk" data-v="-1" aria-label="Settimana precedente">‹</button><button class="btn" data-act="wk" data-v="0">Oggi</button><button class="btn" data-act="wk" data-v="1" aria-label="Settimana successiva">›</button><button class="btn primary" data-act="newAppt">Nuovo appuntamento</button></div></div>
+    <div class="row"><button class="btn" data-act="wk" data-v="-1" aria-label="Settimana precedente">‹</button><button class="btn" data-act="wk" data-v="0">Oggi</button><button class="btn" data-act="wk" data-v="1" aria-label="Settimana successiva">›</button><button class="btn" data-act="newPers">Impegno personale</button><button class="btn primary" data-act="newAppt">Nuovo appuntamento</button></div></div>
   ${S.studio==='tutti'&&activeStudi().length>1?`<div class="pills">${activeStudi().map(s=>`<button class="pill" data-act="flt" data-id="${s.id}" aria-pressed="${S.filter.includes(s.id)}" style="${sCol(s.id)}"><span class="dot"></span>${esc(s.nome)}</button>`).join('')}<span class="muted" style="font-size:.8rem;align-self:center">Le fasce colorate sono i tuoi orari in ciascuno studio. Clicca su uno spazio per prenotare.</span></div>`:''}
   ${narrow?`<div class="daystrip">${week.map(d=>`<button data-act="day" data-v="${d}" aria-pressed="${d===S.day}" class="${d===T?'today':''}"><span>${GIORNI[wd(d)].slice(0,3)}</span><b>${parse(d).getDate()}</b></button>`).join('')}</div>`:''}
   <div class="cal-wrap"><div class="cal" style="--h:${(H1-H0)*PX}px;--hp:${PX}px;${narrow?'grid-template-columns:48px minmax(0,1fr);min-width:0':''}">
@@ -1637,8 +1655,57 @@ function close(){$('#modal').hidden=true;onSubmit=null}
 function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
 const opt=(v,l,sel)=>`<option value="${esc(v)}" ${String(v)===String(sel)?'selected':''}>${esc(l)}</option>`;
 
+/* ---------- Impegni personali (dentista, riunione, pausa…) ----------
+   Stanno in DB.pers, separati dagli appuntamenti con i pazienti: non vanno in fattura, nei resoconti, nei promemoria Telegram né nei conteggi.
+   Occupano però il tempo in agenda e segnalano le sovrapposizioni. */
+const persOf=d=>(DB.pers||[]).filter(x=>x.date===d).sort((a,b)=>(a.allday?-1:toMin(a.start))-(b.allday?-1:toMin(b.start)));
+const persEnd=x=>hhmm(toMin(x.start)+x.dur);
+const persClash=(d,s,e,skip)=>(DB.pers||[]).filter(x=>x.date===d&&x!==skip&&(x.allday||(toMin(x.start)<e&&toMin(x.start)+x.dur>s)));
+const persWhen=x=>x.allday?'Tutto il giorno':`${x.start}–${persEnd(x)}`;
+function persForm(pre={},x=null){
+  const e=x||{titolo:'',date:pre.date||T,start:pre.start||'13:00',dur:60,allday:false,nota:''};
+  const end0=x?persEnd(x):hhmm(toMin(e.start)+60);
+  const series=x&&x.serie?DB.pers.filter(y=>y.serie===x.serie&&y.id!==x.id&&y.date>x.date):[];
+  modal(x?'Modifica impegno personale':'Nuovo impegno personale',`<div class="fgrid">
+    <label class="span2">Che cosa<input name="titolo" id="pTit" value="${esc(e.titolo)}" maxlength="80" placeholder="Es. dentista, riunione, pausa pranzo, supervisione" required></label>
+    <label>Data<input type="date" name="date" id="pDate" value="${e.date}" required></label>
+    <label class="check" style="border:0;padding:0;flex-direction:row;align-items:center;gap:8px;font-weight:400;color:var(--fg);align-self:end"><input type="checkbox" name="allday" id="pAll" ${e.allday?'checked':''}> Tutto il giorno</label>
+    <label class="ptime">Dalle<input type="time" name="start" id="pStart" value="${e.allday?'09:00':e.start}" step="900"></label>
+    <label class="ptime">Alle<input type="time" name="end" id="pEnd" value="${e.allday?'10:00':end0}" step="900"></label>
+    ${x?'':`<label>Ripeti ogni settimana per<select name="rep">${[1,4,8,12,26,52].map(n=>opt(String(n),n===1?'Solo questa volta':`${n} settimane`,'1')).join('')}</select></label>`}
+    <label class="span2">Nota <span class="muted small">(facoltativa, la vedi solo tu)</span><textarea name="nota" rows="2" maxlength="500">${esc(e.nota||'')}</textarea></label>
+    ${series.length?`<label class="check span2" style="border:0;padding:0;flex-direction:row;font-weight:400;color:var(--fg)"><input type="checkbox" name="series"><span><b>Applica anche ${series.length===1?'all’impegno successivo':`ai ${series.length} impegni successivi`} della serie</b><br><span class="muted small">Cambiano anche loro titolo, orario e nota; la data si sposta degli stessi giorni.</span></span></label>`:''}
+    <p class="span2 muted small" style="margin:0">Un impegno personale occupa il tempo in agenda ma non riguarda i pazienti: non entra in fatture, resoconti e promemoria.</p>
+    <p class="span2 muted" id="pWarn" style="margin:0;font-size:.85rem"></p></div>`,
+    `${x?`<button type="button" class="btn danger" data-act="delPers" data-id="${x.id}">Elimina</button>`:`<button type="button" class="btn" data-act="persToAppt">È con un paziente</button>`}<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">${x?'Salva':'Aggiungi'}</button>`,
+    f=>{
+      const titolo=(f.titolo||'').trim();if(!titolo){toast('Scrivi di che impegno si tratta');return false}
+      if(!f.date){toast('Indica la data');return false}
+      const allday=!!f.allday;let start=f.start,dur=0;
+      if(!allday){if(!f.start||!f.end){toast('Indica l’orario');return false}dur=toMin(f.end)-toMin(f.start);if(dur<=0){toast('L’ora di fine deve venire dopo l’inizio');return false}}
+      else{start='00:00';dur=24*60}
+      const data={titolo,allday,start,dur,nota:(f.nota||'').trim()};
+      if(x){const shift=Math.round((parse(f.date)-parse(x.date))/86400000);
+        Object.assign(x,data,{date:f.date});if(f.series)series.forEach(y=>Object.assign(y,data,{date:iso(addDays(parse(y.date),shift))}));
+        toast(f.series&&series.length?`${series.length+1} impegni modificati`:'Impegno modificato');return}
+      const n=+f.rep||1,serie=n>1?uid():null;let clash=0;
+      for(let i=0;i<n;i++){const date=iso(addDays(parse(f.date),i*7));
+        if(DB.appts.some(a=>a.date===date&&a.status!=='disdetto'&&(allday||(toMin(a.start)<toMin(start)+dur&&toMin(a.start)+a.dur>toMin(start)))))clash++;
+        DB.pers.push({id:uid(),date,...data,...(serie?{serie}:{})})}
+      toast((n>1?`${n} impegni personali aggiunti`:'Impegno personale aggiunto')+(clash?` · attenzione: ${clash===1?'si sovrappone a un appuntamento':`${clash} sovrapposizioni con appuntamenti`}`:''));
+    });
+  const sync=()=>{const all=$('#pAll').checked;document.querySelectorAll('#sheet .ptime').forEach(l=>{l.hidden=all});
+    const d=$('#pDate').value,st=$('#pStart').value,en=$('#pEnd').value;if(!d)return;const s0=all?0:toMin(st||'00:00'),e0=all?1440:toMin(en||'00:00');
+    const c=DB.appts.filter(a=>a.date===d&&a.status!=='disdetto'&&toMin(a.start)<e0&&toMin(a.start)+a.dur>s0);
+    $('#pWarn').innerHTML=c.length?`<b>Attenzione:</b> in quell’orario hai ${c.length===1?'un appuntamento':c.length+' appuntamenti'}: ${c.map(a=>`${a.start} ${esc(full(pat(a.patientId)))}`).join(', ')}.`:''};
+  $('#pStart').addEventListener('change',()=>{const st=$('#pStart').value;if(st&&!x&&!$('#pEnd').dataset.touched)$('#pEnd').value=hhmm(Math.min(toMin(st)+60,23*60+45));sync()});
+  $('#pEnd').addEventListener('change',e=>{e.target.dataset.touched='1';sync()});
+  ['#pDate','#pAll'].forEach(q=>$(q).addEventListener('change',sync));sync();
+}
+function persDetail(id){const x=(DB.pers||[]).find(y=>y.id===id);if(x)persForm({},x)}
+
 function apptForm(pre={}){
-  if(!DB.patients.length){toast('Aggiungi prima un paziente');patientForm(null);return}
+  if(!DB.patients.length){if(pre.date){persForm(pre);return}toast('Aggiungi prima un paziente');patientForm(null);return}
   const pid=pre.patientId||'';const p=pid?pat(pid):null;
   const date0=pre.date||T,start0=pre.start||'15:00';
   const st0=pre.studioId||(S.studio!=='tutti'?S.studio:(studioAt(date0,start0)||{}).id||(p&&p.studioId)||activeStudi()[0].id);
@@ -1654,14 +1721,14 @@ function apptForm(pre={}){
     <label class="span2" id="aLinkWrap" hidden>Link della videochiamata<input name="link" id="aLink" placeholder="https://meet.google.com/…"></label>
     <label>Ripeti ogni settimana per<select name="rep" id="aRep">${[1,4,8,12].map(n=>opt(String(n),n===1?'Solo questa volta':`${n} settimane`,'1')).join('')}</select></label>
     <p class="span2 muted" id="aWarn" style="margin:0;font-size:.85rem"></p></div>`,
-    `<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">Prenota</button>`,
+    `${pid?'':'<button type="button" class="btn" data-act="apptToPers">Impegno personale</button>'}<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">Prenota</button>`,
     f=>{
       if(!f.patientId){toast('Scegli un paziente');return false}
       if(f.mode==='online'&&f.link&&!safeLink(f.link.trim())){toast('Il link deve iniziare con https://');return false}
       const n=+f.rep;let clash=0,viaggio=0;const s=toMin(f.start),e=s+ +f.dur;
       for(let i=0;i<n;i++){const date=iso(addDays(parse(f.date),i*7));
         const same=DB.appts.filter(a=>a.date===date&&a.status!=='disdetto');
-        if(same.some(a=>toMin(a.start)<e&&toMin(a.start)+a.dur>s))clash++;
+        if(same.some(a=>toMin(a.start)<e&&toMin(a.start)+a.dur>s)||persClash(date,s,e).length)clash++;
         if(f.mode!=='online'&&same.some(a=>!a.online&&a.studioId!==f.studioId&&Math.min(Math.abs(toMin(a.start)-e),Math.abs(s-(toMin(a.start)+a.dur)))<60))viaggio++;
         DB.appts.push({id:uid(),online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():'',patientId:f.patientId,studioId:f.studioId,date,start:f.start,dur:+f.dur,type:f.type,status:'prenotato',invoiceId:null})}
       const w=[clash?`${clash} sovrapposizioni`:'',viaggio?`meno di un’ora per spostarti da un altro studio`:''].filter(Boolean).join(' · ');
@@ -1670,11 +1737,11 @@ function apptForm(pre={}){
   const syncLink=()=>{const on=$('#aMode').value==='online';$('#aLinkWrap').hidden=!on;if(on&&!$('#aLink').dataset.touched)$('#aLink').value=studio($('#aStudio').value).link||''};
   $('#aMode').addEventListener('change',syncLink);$('#aLink').addEventListener('input',e=>e.target.dataset.touched='1');
   const hint=()=>{const d=$('#aDate').value,t=$('#aStart').value;if(!d||!t)return;const at=studioAt(d,t),sel=$('#aStudio').value,g=GIORNI[wd(d)];
-    const ws=studiDelGiorno(d);
-    $('#aWarn').textContent=!ws.length?`Di ${g} non hai orari di studio.`:at&&at.id===sel?`Di ${g} alle ${t} sei a ${at.nome}.`:at?`A quell’ora di solito sei a ${at.nome}.`:`Fuori dai tuoi orari: di ${g} sei a ${ws.map(s=>`${s.nome} ${s.orari[wd(d)].join('–')}`).join(', ')}.`};
+    const ws=studiDelGiorno(d);const pc=persClash(d,toMin(t),toMin(t)+ +$('#aDur').value);
+    $('#aWarn').textContent=(pc.length?`Attenzione: hai un impegno personale (${pc.map(x=>`${x.titolo}, ${persWhen(x).toLowerCase()}`).join('; ')}). `:'')+!ws.length?`Di ${g} non hai orari di studio.`:at&&at.id===sel?`Di ${g} alle ${t} sei a ${at.nome}.`:at?`A quell’ora di solito sei a ${at.nome}.`:`Fuori dai tuoi orari: di ${g} sei a ${ws.map(s=>`${s.nome} ${s.orari[wd(d)].join('–')}`).join(', ')}.`};
   const suggest=()=>{const d=$('#aDate').value,t=$('#aStart').value;if(!d||!t)return;const at=studioAt(d,t);if(at&&S.studio==='tutti')$('#aStudio').value=at.id;hint()};
   $('#aPt').addEventListener('change',e=>{const x=pat(e.target.value);if(x&&!studioAt($('#aDate').value,$('#aStart').value)&&activeStudi().some(s=>s.id===x.studioId))$('#aStudio').value=x.studioId;hint()});
-  $('#aDate').addEventListener('change',suggest);$('#aStart').addEventListener('change',suggest);$('#aStudio').addEventListener('change',()=>{hint();syncLink()});
+  $('#aDate').addEventListener('change',suggest);$('#aStart').addEventListener('change',suggest);$('#aDur').addEventListener('change',hint);$('#aStudio').addEventListener('change',()=>{hint();syncLink()});
   hint();
 }
 function apptDetail(id){
@@ -1715,11 +1782,12 @@ function apptEditForm(id){
     // controllo PRIMA di salvare: quali appuntamenti occupano già il nuovo orario
     const conf=[];
     list.forEach(x=>{const nd=target(x);
-      DB.appts.filter(y=>!list.includes(y)&&y.date===nd&&y.status!=='disdetto'&&toMin(y.start)<e&&toMin(y.start)+y.dur>s).forEach(y=>conf.push(y))});
+      DB.appts.filter(y=>!list.includes(y)&&y.date===nd&&y.status!=='disdetto'&&toMin(y.start)<e&&toMin(y.start)+y.dur>s).forEach(y=>conf.push(y));
+      persClash(nd,s,e).forEach(y=>conf.push({...y,_pers:true}))});
     if(conf.length&&!confirmed){
       confirmed=true;
       const box=$('#eConflict');
-      box.innerHTML=`<b>Orario già occupato</b><ul>${conf.sort((x,y)=>(x.date+x.start).localeCompare(y.date+y.start)).map(y=>`<li>${cap(fmtLong(y.date))} alle ${y.start}–${hhmm(toMin(y.start)+y.dur)}: ${esc(full(pat(y.patientId)))} · ${esc(studio(y.studioId).nome)}</li>`).join('')}</ul><div><button type="button" class="btn small" data-pick="1">Scegli un altro orario</button></div>`;
+      box.innerHTML=`<b>Orario già occupato</b><ul>${conf.sort((x,y)=>(x.date+x.start).localeCompare(y.date+y.start)).map(y=>y._pers?`<li>${cap(fmtLong(y.date))}, ${persWhen(y).toLowerCase()}: impegno personale · ${esc(y.titolo)}</li>`:`<li>${cap(fmtLong(y.date))} alle ${y.start}–${hhmm(toMin(y.start)+y.dur)}: ${esc(full(pat(y.patientId)))} · ${esc(studio(y.studioId).nome)}</li>`).join('')}</ul><div><button type="button" class="btn small" data-pick="1">Scegli un altro orario</button></div>`;
       box.hidden=false;$('#eSave').textContent='Salva comunque';box.scrollIntoView({block:'nearest'});
       return false;
     }
@@ -1900,6 +1968,14 @@ document.addEventListener('click',e=>{
     case 'slot':{const r=el.getBoundingClientRect();const m=H0*60+Math.floor((e.clientY-r.top)/PX*4)*15;const t=hhmm(Math.min(m,H1*60-30));const at=studioAt(el.dataset.d,t);apptForm({date:el.dataset.d,start:t,studioId:at&&S.filter.includes(at.id)?at.id:undefined});break}
     case 'appt':apptDetail(id);break;
     case 'editAppt':apptEditForm(id);break;
+    case 'newPers':persForm({});break;
+    case 'pers':persDetail(id);break;
+    case 'delPers':{const x=DB.pers.find(y=>y.id===id);if(!x)break;const more=x.serie?DB.pers.filter(y=>y.serie===x.serie&&y.date>x.date).length:0;
+      if(more&&!el.dataset.ok){el.dataset.ok='1';el.textContent='Elimina solo questo';const b=document.createElement('button');b.type='button';b.className='btn danger';b.textContent=`Elimina anche i ${more} successivi`;b.dataset.act='delPersSerie';b.dataset.id=id;el.after(b);break}
+      DB.pers=DB.pers.filter(y=>y.id!==id);save();close();render();toast('Impegno eliminato');break}
+    case 'delPersSerie':{const x=DB.pers.find(y=>y.id===id);if(!x)break;const n0=DB.pers.length;DB.pers=DB.pers.filter(y=>!(y.id===id||(y.serie===x.serie&&y.date>x.date)));save();close();render();toast(`${n0-DB.pers.length} impegni eliminati`);break}
+    case 'apptToPers':{const g=n=>{const q=$('#sheet [name='+n+']');return q?q.value:''};persForm({date:g('date'),start:g('start')});break}
+    case 'persToAppt':{const g=n=>{const q=$('#sheet [name='+n+']');return q?q.value:''};apptForm({date:g('date')||T,start:g('start')||'15:00'});break}
     case 'delAppt':DB.appts=DB.appts.filter(a=>a.id!==id);save();close();render();toast('Appuntamento eliminato');break;
     case 'status':{const a=DB.appts.find(x=>x.id===id);a.status=el.dataset.v;save();render();toast(`Segnato come ${STATI[a.status][0].toLowerCase()}`);break}
     case 'wk':S.week=el.dataset.v==='0'?0:S.week+ +el.dataset.v;S.day=null;render();break;

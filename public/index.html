@@ -137,6 +137,7 @@ main{padding-block:26px 60px;padding-inline:clamp(16px,3vw,36px);min-width:0;dis
 .grow{flex:1;min-width:0}
 .tbl-wrap{overflow-x:auto}
 .billtabs{margin:-4px 0 14px}
+.newpt{border:1px dashed var(--line);border-radius:var(--r);padding:10px 12px;background:var(--surface-2)}
 .helpgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .helpcard{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);color:var(--fg);text-decoration:none}
 .helpcard:hover{border-color:var(--fg)}.helpgo{margin-top:6px;font-weight:700;font-size:.88rem}
@@ -1893,13 +1894,16 @@ function persForm(pre={},x=null){
 function persDetail(id){const x=(DB.pers||[]).find(y=>y.id===id);if(x)persForm({},x)}
 
 function apptForm(pre={}){
-  if(!DB.patients.length){if(pre.date){persForm(pre);return}toast('Aggiungi prima un paziente');patientForm(null);return}
-  const pid=pre.patientId||'';const p=pid?pat(pid):null;
+  const pid=pre.patientId||(DB.patients.length?'':'__new');const p=pid?pat(pid):null;
   const date0=pre.date||T,start0=pre.start||'15:00';
   const st0=pre.studioId||(S.studio!=='tutti'?S.studio:(studioAt(date0,start0)||{}).id||(p&&p.studioId)||activeStudi()[0].id);
   const pts=DB.patients.slice().sort((a,b)=>a.cognome.localeCompare(b.cognome));
   modal('Nuovo appuntamento',`<div class="fgrid">
-    <label class="span2">Paziente<select name="patientId" id="aPt" required><option value="">Scegli…</option>${pts.map(x=>opt(x.id,`${x.cognome} ${x.nome}`,pid)).join('')}</select></label>
+    <label class="span2">Paziente<select name="patientId" id="aPt" required><option value="">Scegli…</option><option value="__new" ${pid==='__new'?'selected':''}>+ Nuovo paziente…</option>${pts.map(x=>opt(x.id,`${x.cognome} ${x.nome}`,pid)).join('')}</select></label>
+    <div class="span2 newpt" id="aNew" ${pid==='__new'?'':'hidden'}><div class="fgrid">
+      <label>Nome<input name="npNome" id="aNpNome" autocomplete="off"></label><label>Cognome<input name="npCognome" id="aNpCognome" autocomplete="off"></label>
+      <label>Telefono<input name="npTel" type="tel" autocomplete="off" placeholder="Facoltativo"></label><label>Email<input name="npEmail" type="email" autocomplete="off" placeholder="Facoltativa"></label></div>
+      <p class="muted small" style="margin:6px 0 0">Il paziente viene creato insieme all’appuntamento. Gli altri dati (codice fiscale, indirizzo, consensi) li completi dopo nella sua scheda.</p></div>
     <label>Data<input type="date" name="date" id="aDate" value="${date0}" required></label>
     <label>Ora<input type="time" name="start" id="aStart" value="${start0}" step="900" required></label>
     <label>Studio<select name="studioId" id="aStudio">${activeStudi().map(x=>opt(x.id,x.nome,st0)).join('')}</select></label>
@@ -1910,9 +1914,17 @@ function apptForm(pre={}){
     <label>Fatturazione<select name="nb" id="aNb">${nbOpts('')}</select></label>
     <label>Ripeti ogni settimana per<select name="rep" id="aRep">${[1,4,8,12].map(n=>opt(String(n),n===1?'Solo questa volta':`${n} settimane`,'1')).join('')}</select></label>
     <p class="span2 muted" id="aWarn" style="margin:0;font-size:.85rem"></p></div>`,
-    `${pid?'':'<button type="button" class="btn" data-act="apptToPers">Impegno personale</button>'}<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">Prenota</button>`,
+    `${pre.patientId?'':'<button type="button" class="btn" data-act="apptToPers">Impegno personale</button>'}<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">Prenota</button>`,
     f=>{
       if(!f.patientId){toast('Scegli un paziente');return false}
+      let newPt=null;
+      if(f.patientId==='__new'){const nome=(f.npNome||'').trim(),cognome=(f.npCognome||'').trim();
+        if(!nome||!cognome){toast('Scrivi nome e cognome del nuovo paziente');return false}
+        if(f.npEmail&&!isEmail(f.npEmail.trim())){toast('Controlla l’email del paziente');return false}
+        const dupe=DB.patients.find(x=>x.nome.toLowerCase()===nome.toLowerCase()&&x.cognome.toLowerCase()===cognome.toLowerCase());
+        if(dupe&&!$('#aNew').dataset.ok){$('#aNew').dataset.ok='1';toast(`Esiste già ${dupe.nome} ${dupe.cognome}: premi di nuovo Prenota per crearne un altro, oppure sceglilo dall’elenco`);return false}
+        newPt={id:uid(),nome,cognome,nascita:'',cf:'',sesso:'',lnasc:'',lnascCod:'',ind:'',cap:'',citta:'',prov:'',studioId:f.studioId,tel:(f.npTel||'').trim(),email:(f.npEmail||'').trim(),invio:'',motivo:'',tutori:[],anamnesi:'',obiettivi:[],consensi:{informato:false,privacy:false,entrambi:false,ts:'ok'}};
+        f.patientId=newPt.id}
       if(f.mode==='online'&&f.link&&!safeLink(f.link.trim())){toast('Il link deve iniziare con https://');return false}
       const n=+f.rep;let clash=0,viaggio=0;const s=toMin(f.start),e=s+ +f.dur;
       for(let i=0;i<n;i++){const date=iso(addDays(parse(f.date),i*7));
@@ -1920,9 +1932,10 @@ function apptForm(pre={}){
         if(same.some(a=>toMin(a.start)<e&&toMin(a.start)+a.dur>s)||persClash(date,s,e).length)clash++;
         if(f.mode!=='online'&&same.some(a=>!a.online&&a.studioId!==f.studioId&&Math.min(Math.abs(toMin(a.start)-e),Math.abs(s-(toMin(a.start)+a.dur)))<60))viaggio++;
         DB.appts.push({id:uid(),online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():'',patientId:f.patientId,studioId:f.studioId,date,start:f.start,dur:+f.dur,type:f.type,status:'prenotato',invoiceId:null,...(f.nb?{noBill:f.nb}:{})})}
+      if(newPt){DB.patients.push(newPt)}
       focusDate(f.date);
       const w=[clash?(clash===1?'1 sovrapposizione':`${clash} sovrapposizioni`):'',viaggio?`meno di un’ora per spostarti da un altro studio`:''].filter(Boolean).join(' · ');
-      toast((n>1?`${n} appuntamenti prenotati`:'Appuntamento prenotato')+(w?` · attenzione: ${w}`:''));
+      toast((n>1?`${n} appuntamenti prenotati`:'Appuntamento prenotato')+(newPt?` · ${newPt.nome} ${newPt.cognome} aggiunto ai pazienti: completa la scheda e i consensi`:'')+(w?` · attenzione: ${w}`:''));
     });
   const syncLink=()=>{const on=$('#aMode').value==='online';$('#aLinkWrap').hidden=!on;if(on&&!$('#aLink').dataset.touched)$('#aLink').value=studio($('#aStudio').value).link||''};
   $('#aMode').addEventListener('change',syncLink);$('#aLink').addEventListener('input',e=>e.target.dataset.touched='1');
@@ -1930,6 +1943,7 @@ function apptForm(pre={}){
     const ws=studiDelGiorno(d);const pc=persClash(d,toMin(t),toMin(t)+ +$('#aDur').value);
     $('#aWarn').textContent=(pc.length?`Attenzione: hai un impegno personale (${pc.map(x=>`${x.titolo}, ${persWhen(x).toLowerCase()}`).join('; ')}). `:'')+(!ws.length?`Di ${g} non hai orari di studio.`:at&&at.id===sel?`Di ${g} alle ${t} sei a ${at.nome}.`:at?`A quell’ora di solito sei a ${at.nome}.`:`Fuori dai tuoi orari: di ${g} sei a ${ws.map(s=>`${s.nome} ${s.orari[wd(d)].join('–')}`).join(', ')}.`)};
   const suggest=()=>{const d=$('#aDate').value,t=$('#aStart').value;if(!d||!t)return;const at=studioAt(d,t);if(at&&S.studio==='tutti')$('#aStudio').value=at.id;hint()};
+  $('#aPt').addEventListener('change',e=>{const nw=e.target.value==='__new';$('#aNew').hidden=!nw;if(nw)$('#aNpNome').focus()});
   $('#aPt').addEventListener('change',e=>{const x=pat(e.target.value);if(x&&!studioAt($('#aDate').value,$('#aStart').value)&&activeStudi().some(s=>s.id===x.studioId))$('#aStudio').value=x.studioId;hint()});
   $('#aDate').addEventListener('change',suggest);$('#aStart').addEventListener('change',suggest);$('#aDur').addEventListener('change',hint);$('#aStudio').addEventListener('change',()=>{hint();syncLink()});
   hint();

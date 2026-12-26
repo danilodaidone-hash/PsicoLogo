@@ -975,6 +975,8 @@ document.addEventListener('visibilitychange',async()=>{
 });
 setInterval(()=>{if(S.logged&&document.visibilityState==='visible'&&!dirty&&!saving&&['oggi','agenda','paziente','profilo'].includes(S.view))loadTG(true)},90*1000);
 // orologio della pagina Oggi; quando un appuntamento inizia, la linea dell'adesso si sposta
+// a mezzanotte (o al risveglio del computer il giorno dopo) l'app ricarica la data: "Oggi", agenda e scadenze restano giuste
+setInterval(()=>{if(!S.logged||iso(new Date())===T)return;if(dirty||saving||!$('#modal').hidden||/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||''))return;location.reload()},30000);
 setInterval(()=>{const c=$('#clock');if(!c)return;const hm=nowHM();if(c.textContent===hm)return;c.textContent=hm;
   const nr=document.querySelector('.list li.nowrow span');if(nr)nr.textContent=hm;
   const nx=document.querySelector('.list li.nowrow+li .tl-time');const busy=!$('#modal').hidden||/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'');
@@ -1090,7 +1092,7 @@ function vAgenda(){
   const narrow=MQ.matches;
   if(!S.day||!week.includes(S.day))S.day=week.includes(T)?T:week[0];
   const days=narrow?[S.day]:week;
-  const vis=a=>S.filter.includes(a.studioId)&&inStudio(a);
+  const vis=a=>(S.filter.includes(a.studioId)||!activeStudi().some(s=>s.id===a.studioId))&&inStudio(a);
   const ev=DB.appts.filter(a=>days.includes(a.date)&&vis(a));
   const endD=parse(week[5]);
   const cols=days.map(d=>{
@@ -1298,7 +1300,7 @@ function vSts(){
     <li>Salva sul portale, poi spunta la riga qui: così sai cosa resta da fare.</li></ol>
     <p class="muted small" style="margin:8px 0 0">Indicazioni prese dalle FAQ del Sistema TS e dagli Ordini degli psicologi. Prima del primo invio fatti confermare dal commercialista il tipo di spesa e la gestione del contributo integrativo e del bollo.</p></div></section>`;
 }
-function stsCsv(y){const rows=stsRows(y);const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;const n=v=>v.toFixed(2).replace('.',',');
+function stsCsv(y){const rows=stsRows(y);const q=v=>{let t=String(v??'');if(/^[=+\-@\t\r]/.test(t))t="'"+t;return `"${t.replace(/"/g,'""')}"`};const n=v=>v.toFixed(2).replace('.',',');
   const head=['Inserita','Paziente','Codice fiscale cittadino','Opposizione','Tipo documento','Numero documento','Data documento','Data pagamento','Pagamento tracciato','Tipo spesa','Importo','Natura IVA','Bollo','Natura bollo'];
   const body=rows.map(i=>{const p=pat(i.patientId)||{};const opp=i.ts===false;return [i.stsAt?fmtD(i.stsAt):'',full(p),opp?'':(p.cf||''),opp?'SI':'NO','Fattura',i.num,fmtD(i.date),fmtD(stsPay(i)),i.trac===false?'NO':'SI','SP',n(r2(i.imp+i.contr)),stsNat(i),i.bollo?n(i.bollo):'',i.bollo?'N1':'']});
   const csv='\ufeff'+[head,...body].map(r=>r.map(q).join(';')).join('\r\n');
@@ -1919,14 +1921,14 @@ function apptForm(pre={}){
         if(f.mode!=='online'&&same.some(a=>!a.online&&a.studioId!==f.studioId&&Math.min(Math.abs(toMin(a.start)-e),Math.abs(s-(toMin(a.start)+a.dur)))<60))viaggio++;
         DB.appts.push({id:uid(),online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():'',patientId:f.patientId,studioId:f.studioId,date,start:f.start,dur:+f.dur,type:f.type,status:'prenotato',invoiceId:null,...(f.nb?{noBill:f.nb}:{})})}
       focusDate(f.date);
-      const w=[clash?`${clash} sovrapposizioni`:'',viaggio?`meno di un’ora per spostarti da un altro studio`:''].filter(Boolean).join(' · ');
+      const w=[clash?(clash===1?'1 sovrapposizione':`${clash} sovrapposizioni`):'',viaggio?`meno di un’ora per spostarti da un altro studio`:''].filter(Boolean).join(' · ');
       toast((n>1?`${n} appuntamenti prenotati`:'Appuntamento prenotato')+(w?` · attenzione: ${w}`:''));
     });
   const syncLink=()=>{const on=$('#aMode').value==='online';$('#aLinkWrap').hidden=!on;if(on&&!$('#aLink').dataset.touched)$('#aLink').value=studio($('#aStudio').value).link||''};
   $('#aMode').addEventListener('change',syncLink);$('#aLink').addEventListener('input',e=>e.target.dataset.touched='1');
   const hint=()=>{const d=$('#aDate').value,t=$('#aStart').value;if(!d||!t)return;const at=studioAt(d,t),sel=$('#aStudio').value,g=GIORNI[wd(d)];
     const ws=studiDelGiorno(d);const pc=persClash(d,toMin(t),toMin(t)+ +$('#aDur').value);
-    $('#aWarn').textContent=(pc.length?`Attenzione: hai un impegno personale (${pc.map(x=>`${x.titolo}, ${persWhen(x).toLowerCase()}`).join('; ')}). `:'')+!ws.length?`Di ${g} non hai orari di studio.`:at&&at.id===sel?`Di ${g} alle ${t} sei a ${at.nome}.`:at?`A quell’ora di solito sei a ${at.nome}.`:`Fuori dai tuoi orari: di ${g} sei a ${ws.map(s=>`${s.nome} ${s.orari[wd(d)].join('–')}`).join(', ')}.`};
+    $('#aWarn').textContent=(pc.length?`Attenzione: hai un impegno personale (${pc.map(x=>`${x.titolo}, ${persWhen(x).toLowerCase()}`).join('; ')}). `:'')+(!ws.length?`Di ${g} non hai orari di studio.`:at&&at.id===sel?`Di ${g} alle ${t} sei a ${at.nome}.`:at?`A quell’ora di solito sei a ${at.nome}.`:`Fuori dai tuoi orari: di ${g} sei a ${ws.map(s=>`${s.nome} ${s.orari[wd(d)].join('–')}`).join(', ')}.`)};
   const suggest=()=>{const d=$('#aDate').value,t=$('#aStart').value;if(!d||!t)return;const at=studioAt(d,t);if(at&&S.studio==='tutti')$('#aStudio').value=at.id;hint()};
   $('#aPt').addEventListener('change',e=>{const x=pat(e.target.value);if(x&&!studioAt($('#aDate').value,$('#aStart').value)&&activeStudi().some(s=>s.id===x.studioId))$('#aStudio').value=x.studioId;hint()});
   $('#aDate').addEventListener('change',suggest);$('#aStart').addEventListener('change',suggest);$('#aDur').addEventListener('change',hint);$('#aStudio').addEventListener('change',()=>{hint();syncLink()});
@@ -2048,13 +2050,16 @@ function invForm(pid){
     <datalist id="xPrest">${EXTRA_PREST.concat(P_().tipi.filter(t=>t!=='Seduta')).map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
     <div><button type="button" class="btn small" data-x="add">+ Aggiungi prestazione</button> <span class="muted small">Es. relazione clinica, certificato, test · quantità e importo unitario</span></div>
     <div class="inv" style="padding:12px 16px"><table><tbody id="iCalc"></tbody></table></div>
-    <label class="fl">Data fattura<input type="date" name="date" id="iDate" value="${T}"></label>
+    <label class="fl">Data fattura<input type="date" name="date" id="iDate" value="${T}" max="${T}"></label>
     ${addrOf(p)?'':'<p class="muted small" style="margin:0">Nella scheda del paziente manca l’indirizzo: puoi aggiungerlo prima di emettere la fattura.</p>'}
     <p class="muted" style="margin:0;font-size:.85rem">${p.consensi.ts==='opposizione'?'Il paziente si è opposto: la spesa non sarà inviata al Sistema TS.':'La spesa verrà inclusa nel prossimo invio al Sistema Tessera Sanitaria.'}</p>`,
     `<button type="button" class="btn" data-act="close">Annulla</button><button type="button" class="btn" id="pfPdf">Pre-fattura PDF</button><button type="button" class="btn" id="pfTg">Invia pre-fattura su Telegram</button><button class="btn primary">Emetti fattura</button>`,
     f=>{const ids=[...document.querySelectorAll('[name=sel]:checked')].map(i=>i.value);const xs=extras().filter(x=>!x.empty);
       if(xs.some(x=>!x.ok)){toast('Completa descrizione e importo delle altre prestazioni, o rimuovi le righe vuote');return false}
       if(!ids.length&&!xs.length){toast('Seleziona almeno una seduta o aggiungi una prestazione');return false}
+      const dt=f.date||T;if(dt>T){toast('La data della fattura non può essere futura');return false}
+      const last=DB.invoices.filter(i=>i.date.slice(0,4)===dt.slice(0,4)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+      if(last&&dt<last.date){toast(`La data non può essere precedente all’ultima fattura del ${dt.slice(0,4)} (n. ${last.num} del ${fmtD(last.date)}): la numerazione deve seguire le date`);return false}
       const inv=makeInvoice(DB,p,as.filter(a=>ids.includes(a.id)),f.date||T,xs.map(({desc,amount,qty,unit})=>({desc,amount,qty,unit})));DB.invoices.push(inv);setTimeout(()=>invDetail(inv.id),0);toast(`Fattura ${inv.num} emessa`)});
   // pre-fattura: stesse righe della fattura, ma senza numero e senza salvarla (documento non fiscale)
   const pfBody=()=>{const ids=[...document.querySelectorAll('[name=sel]:checked')].map(i=>i.value);const xs=extras().filter(x=>!x.empty);

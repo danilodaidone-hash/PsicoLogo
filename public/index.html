@@ -1080,6 +1080,10 @@ function vToday(){
 
 /* ---------- Agenda ---------- */
 const H0=8,H1=21,PX=54;
+// porta l'agenda sulla settimana (e, sul telefono, sul giorno) di una data
+function agendaTo(d){S.week=Math.round((monday(parse(d))-monday(TODAY))/(7*864e5));S.day=d}
+// dopo una prenotazione o uno spostamento: l'agenda si apre su quel giorno; se sei già in agenda ci va subito
+function focusDate(d){if(!d)return;if(S.view==='agenda')agendaTo(d);else S.agFocus=d}
 function vAgenda(){
   if(!S.filter)S.filter=activeStudi().map(s=>s.id);
   const W=addDays(monday(TODAY),S.week*7);const week=[...Array(6)].map((_,i)=>iso(addDays(W,i)));
@@ -1868,9 +1872,9 @@ function persForm(pre={},x=null){
       else{start='00:00';dur=24*60}
       const data={titolo,allday,start,dur,nota:(f.nota||'').trim()};
       if(x){const shift=Math.round((parse(f.date)-parse(x.date))/86400000);
-        Object.assign(x,data,{date:f.date});if(f.series)series.forEach(y=>Object.assign(y,data,{date:iso(addDays(parse(y.date),shift))}));
+        Object.assign(x,data,{date:f.date});focusDate(f.date);if(f.series)series.forEach(y=>Object.assign(y,data,{date:iso(addDays(parse(y.date),shift))}));
         toast(f.series&&series.length?`${series.length+1} impegni modificati`:'Impegno modificato');return}
-      const n=+f.rep||1,serie=n>1?uid():null;let clash=0;
+      focusDate(f.date);const n=+f.rep||1,serie=n>1?uid():null;let clash=0;
       for(let i=0;i<n;i++){const date=iso(addDays(parse(f.date),i*7));
         if(DB.appts.some(a=>a.date===date&&a.status!=='disdetto'&&(allday||(toMin(a.start)<toMin(start)+dur&&toMin(a.start)+a.dur>toMin(start)))))clash++;
         DB.pers.push({id:uid(),date,...data,...(serie?{serie}:{})})}
@@ -1914,6 +1918,7 @@ function apptForm(pre={}){
         if(same.some(a=>toMin(a.start)<e&&toMin(a.start)+a.dur>s)||persClash(date,s,e).length)clash++;
         if(f.mode!=='online'&&same.some(a=>!a.online&&a.studioId!==f.studioId&&Math.min(Math.abs(toMin(a.start)-e),Math.abs(s-(toMin(a.start)+a.dur)))<60))viaggio++;
         DB.appts.push({id:uid(),online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():'',patientId:f.patientId,studioId:f.studioId,date,start:f.start,dur:+f.dur,type:f.type,status:'prenotato',invoiceId:null,...(f.nb?{noBill:f.nb}:{})})}
+      focusDate(f.date);
       const w=[clash?`${clash} sovrapposizioni`:'',viaggio?`meno di un’ora per spostarti da un altro studio`:''].filter(Boolean).join(' · ');
       toast((n>1?`${n} appuntamenti prenotati`:'Appuntamento prenotato')+(w?` · attenzione: ${w}`:''));
     });
@@ -1977,7 +1982,7 @@ function apptEditForm(id){
       return false;
     }
     list.forEach(x=>Object.assign(x,{date:target(x),start:f.start,studioId:f.studioId,type:f.type,dur:+f.dur,online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():''}));
-    a.status=f.status;if(f.nb)a.noBill=f.nb;else delete a.noBill;
+    a.status=f.status;if(f.nb)a.noBill=f.nb;else delete a.noBill;focusDate(a.date);
     toast((list.length>1?`${list.length} appuntamenti modificati`:'Appuntamento modificato')+(conf.length?' · salvato sopra un orario già occupato':''));
   });
   let confirmed=false;
@@ -2177,7 +2182,7 @@ document.addEventListener('click',e=>{
   if(el.tagName==='A')e.preventDefault();
   if(act==='slot'&&e.target!==el&&!e.target.classList.contains('avail'))return;
   switch(act){
-    case 'go':S.view=el.dataset.v;close();render();window.scrollTo(0,0);break;
+    case 'go':S.view=el.dataset.v;if(S.view==='agenda')agendaTo(S.agFocus||T);S.agFocus=null;close();render();window.scrollTo(0,0);break;
     case 'close':close();break;
     case 'logout':(async()=>{if(dirty){clearTimeout(saveTimer);await flush()}try{await api('/api/logout',{method:'POST'})}catch(_){ }showLogin();toast('Sei uscito')})();break;
     case 'showPw':{const i=$('#lgPw');i.type=i.type==='password'?'text':'password';el.textContent=i.type==='password'?'Mostra':'Nascondi';break}

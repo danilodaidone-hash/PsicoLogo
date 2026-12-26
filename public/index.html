@@ -136,6 +136,12 @@ main{padding-block:26px 60px;padding-inline:clamp(16px,3vw,36px);min-width:0;dis
 .tl-time{font-family:var(--f-mono);font-size:.85rem;width:48px;flex:none}
 .grow{flex:1;min-width:0}
 .tbl-wrap{overflow-x:auto}
+.billtabs{margin:-4px 0 14px}
+.cpy{font:inherit;font-variant-numeric:tabular-nums;background:var(--surface-2);border:1px dashed var(--line);border-radius:3px;padding:2px 7px;cursor:pointer;color:var(--fg);white-space:nowrap}
+.cpy:hover{border-style:solid;border-color:var(--fg)}
+.ststbl td{vertical-align:top}.ststbl tr.stsdone td{opacity:.55}.stsck input{width:20px;height:20px;margin:2px 0}
+.stsbollo{margin-top:6px}.ststeps{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .res>header{flex-wrap:wrap;gap:10px}.resctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .seg{display:inline-flex;border:1px solid var(--fg);border-radius:var(--r);overflow:hidden}
 .seg button{border:0;background:none;color:var(--fg);padding:5px 14px;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
@@ -867,7 +873,7 @@ function seed(prof,st){const L=prof==='logopedia',N=prof==='neuropsicomotricita'
   const db={me,studi,patients,appts,notes,tests,invoices,pers};
   Object.values(groups).sort((a,b)=>a.at(-1).date.localeCompare(b.at(-1).date)).forEach(list=>{
     const inv=makeInvoice(db,patients.find(p=>p.id===list[0].patientId),list,list.at(-1).date);
-    inv.paid=inv.date<iso(addDays(W0,-10))||rnd()<.4;invoices.push(inv);
+    inv.paid=inv.date<iso(addDays(W0,-10))||rnd()<.4;if(inv.paid){const pd=iso(addDays(parse(inv.date),Math.floor(rnd()*9)));inv.paidDate=pd>T?T:pd;inv.trac=rnd()>.18;if(inv.paidDate.slice(0,4)<T.slice(0,4))inv.stsAt=inv.paidDate}invoices.push(inv);
   });
   const d0=iso(addDays(W0,-35));
   const tt=(i,name,result)=>tests.push({id:uid(),patientId:patients[i].id,date:d0,name,result});
@@ -1193,7 +1199,9 @@ function vBilling(){
   const unpaid=all.filter(i=>!i.paid);
   const ub=unbilled();const byP={};ub.forEach(a=>(byP[a.patientId]=byP[a.patientId]||[]).push(a));
   const shown=all.filter(i=>S.invFilter==='tutte'||(S.invFilter==='aperte'?!i.paid:i.paid)).sort((a,b)=>b.date.localeCompare(a.date));
-  return `<div class="head"><div><div class="eyebrow">Regime ${DB.me.regime} · P. IVA <span class="mono">${esc(DB.me.piva)||'—'}</span></div><h1>Fatturazione</h1></div></div>
+  const tabs=`<div class="pills billtabs">${[['fatture','Fatture'],['sts','Sistema Tessera Sanitaria']].map(([k,l])=>`<button class="pill" data-act="billTab" data-v="${k}" aria-pressed="${(S.bill||'fatture')===k}">${l}</button>`).join('')}</div>`;
+  if(S.bill==='sts')return `<div class="head"><div><div class="eyebrow">Regime ${DB.me.regime} · P. IVA <span class="mono">${esc(DB.me.piva)||'—'}</span></div><h1>Fatturazione</h1></div></div>${tabs}${vSts()}`;
+  return `<div class="head"><div><div class="eyebrow">Regime ${DB.me.regime} · P. IVA <span class="mono">${esc(DB.me.piva)||'—'}</span></div><h1>Fatturazione</h1></div></div>${tabs}
   <div class="stats">
     <div class="stat"><span>Fatturato ${MESI[TODAY.getMonth()]}</span><b>${euro(month.reduce((s,i)=>s+i.tot,0))}</b></div>
     <div class="stat"><span>Da incassare (${unpaid.length})</span><b>${euro(unpaid.reduce((s,i)=>s+i.tot,0))}</b></div>
@@ -1206,6 +1214,64 @@ function vBilling(){
   <section class="panel"><header><h2>Fatture emesse</h2><div class="pills">${[['tutte','Tutte'],['aperte','Da incassare'],['pagate','Pagate']].map(([k,l])=>`<button class="pill" data-act="invF" data-v="${k}" aria-pressed="${S.invFilter===k}">${l}</button>`).join('')}</div></header>${invTable(shown)}</section>
   <p class="muted small" style="margin:0;max-width:75ch">Le fatture per prestazioni sanitarie ai pazienti privati si emettono in formato cartaceo o PDF, non come fattura elettronica. I dati di spesa vanno trasmessi al Sistema Tessera Sanitaria, salvo opposizione del paziente.</p>`;
 }
+
+/* ---------- Report per il Sistema Tessera Sanitaria ----------
+   Elenco delle spese da inserire a mano sul portale sistemats.it (Spese sanitarie → inserimento), una fattura per riga,
+   con i valori già pronti da copiare. Le spese si comunicano per anno di PAGAMENTO; l'invio è annuale (spese del 2026 entro il 31 gennaio 2027, slitta al lunedì se cade nel fine settimana). */
+const stsPay=i=>i.paidDate||i.date;
+const stsNat=i=>(i.regime||DB.me.regime)==='forfettario'?'N2.2':'N4';
+function stsDeadline(y){const d=new Date(y+1,0,31);const g=d.getDay();if(g===0)d.setDate(d.getDate()+1);if(g===6)d.setDate(d.getDate()+2);return d}
+function stsRows(y){return DB.invoices.filter(i=>i.paid&&stsPay(i).slice(0,4)===String(y)).sort((a,b)=>(stsPay(a)+a.num).localeCompare(stsPay(b)+b.num))}
+function vSts(){
+  const years=[...new Set(DB.invoices.filter(i=>i.paid).map(i=>+stsPay(i).slice(0,4)))].sort((a,b)=>b-a);
+  const cy=TODAY.getFullYear();const def=TODAY.getMonth()===0&&years.includes(cy-1)?cy-1:cy;
+  const y=S.stsY&&years.includes(S.stsY)?S.stsY:(years.includes(def)?def:(years[0]||cy));
+  const all=stsRows(y);const todo=all.filter(i=>!i.stsAt);const list=S.stsAll?all:todo;
+  const unpaid=DB.invoices.filter(i=>!i.paid&&i.date.slice(0,4)===String(y));
+  const noCf=all.filter(i=>i.ts!==false&&!(pat(i.patientId)||{}).cf);
+  const noDate=all.filter(i=>!i.paidDate);
+  const dl=stsDeadline(y);const days=Math.ceil((dl-TODAY)/864e5);
+  const cp=(v,l)=>`<button type="button" class="cpy" data-act="stsCopy" data-v="${esc(v)}" title="Copia ${esc(l||v)}">${esc(v)}</button>`;
+  const amount=i=>r2(i.imp+i.contr);
+  const row=i=>{const p=pat(i.patientId)||{nome:'',cognome:'—'};const opp=i.ts===false;
+    return `<tr class="${i.stsAt?'stsdone':''}"><td><label class="stsck" title="${i.stsAt?'Inserita il '+fmtD(i.stsAt):'Segna come inserita sul portale'}"><input type="checkbox" data-act="stsMark" data-id="${i.id}" ${i.stsAt?'checked':''}></label></td>
+      <td><b>${esc(full(p))}</b><div class="muted small"><a href="#" data-act="inv" data-id="${i.id}">Fattura ${esc(i.num)}</a></div></td>
+      <td>${opp?'<span class="chip warn">Opposizione</span><div class="muted small">senza codice fiscale</div>':p.cf?cp(p.cf,'codice fiscale'):'<span class="chip bad">Manca</span>'}</td>
+      <td>Fattura<div class="muted small">n. ${cp(String(i.num).split('/')[0],'numero')}</div></td>
+      <td>${cp(fmtD(i.date),'data del documento')}</td>
+      <td>${cp(fmtD(stsPay(i)),'data del pagamento')}${i.paidDate?'':'<div class="muted small">data presunta</div>'}</td>
+      <td>${i.trac===false?'<b>NO</b><div class="muted small">contanti</div>':'<b>SI</b>'}</td>
+      <td class="r">${cp(amount(i).toFixed(2).replace('.',','),'importo')}<div class="muted small">SP · ${stsNat(i)}</div>${i.bollo?`<div class="stsbollo">${cp(i.bollo.toFixed(2).replace('.',','),'bollo')}<div class="muted small">bollo · N1</div></div>`:''}</td></tr>`};
+  const tot=all.reduce((s,i)=>s+amount(i)+(i.bollo||0),0);
+  return `<section class="panel sts"><header><h2>Spese pagate nel ${y}</h2><div class="row">
+      <select data-sts="year" aria-label="Anno">${(years.length?years:[cy]).map(v=>`<option value="${v}" ${v===y?'selected':''}>${v}</option>`).join('')}</select>
+      <button type="button" class="btn small" data-act="stsCsv" data-v="${y}">Scarica in Excel (CSV)</button></div></header>
+    <div class="kpis"><div class="kpi"><div class="l">Da inserire</div><div class="v">${todo.length}</div><div class="d">su ${all.length} fatture pagate</div></div>
+      <div class="kpi"><div class="l">Totale spese</div><div class="v">${euro(tot)}</div><div class="d">bolli compresi</div></div>
+      <div class="kpi"><div class="l">Con opposizione</div><div class="v">${all.filter(i=>i.ts===false).length}</div><div class="d">si inviano senza codice fiscale</div></div>
+      <div class="kpi"><div class="l">Scadenza invio</div><div class="v">${dl.getDate()} ${MESI[dl.getMonth()].slice(0,3)} ${dl.getFullYear()}</div><div class="d">${days>0?`tra ${days} giorni`:days===0?'oggi':'scaduta'}</div></div></div>
+    ${noCf.length||noDate.length||unpaid.length?`<div class="body" style="display:flex;flex-direction:column;gap:6px">
+      ${noCf.length?`<div class="callout"><b>${noCf.length} ${noCf.length===1?'paziente senza':'pazienti senza'} codice fiscale:</b> ${noCf.map(i=>`<a href="#" data-act="openPt" data-id="${i.patientId}">${esc(full(pat(i.patientId)))}</a>`).join(', ')}. Aggiungilo nella scheda prima dell’invio.</div>`:''}
+      ${noDate.length?`<div class="callout"><b>${noDate.length} ${noDate.length===1?'fattura pagata':'fatture pagate'} senza data del pagamento:</b> uso la data della fattura. Se è diversa, aprila e correggila (conta l’anno del pagamento).</div>`:''}
+      ${unpaid.length?`<div class="callout"><b>${unpaid.length} ${unpaid.length===1?'fattura del':'fatture del'} ${y} non ${unpaid.length===1?'risulta pagata':'risultano pagate'}:</b> non ${unpaid.length===1?'compare':'compaiono'} qui finché non ${unpaid.length===1?'la segni':'le segni'} come ${unpaid.length===1?'pagata':'pagate'}. Si comunicano nell’anno in cui vengono pagate.</div>`:''}</div>`:''}
+    <div class="body row" style="justify-content:space-between;padding-top:4px;padding-bottom:4px"><div class="pills">${[[0,'Da inserire'],[1,'Tutte']].map(([k,l])=>`<button class="pill" data-act="stsAll" data-v="${k}" aria-pressed="${!!S.stsAll===!!k}">${l}</button>`).join('')}</div>
+      <span class="muted small">Tocca un valore per copiarlo, poi incollalo nel portale.</span></div>
+    ${list.length?`<div class="tbl-wrap"><table class="ststbl"><thead><tr><th><span class="sr">Inserita</span>✓</th><th>Paziente</th><th>CF cittadino</th><th>Documento</th><th>Data documento</th><th>Data pagamento</th><th>Tracciato</th><th class="r">Importo</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`
+      :`<p class="empty">${all.length?'Hai segnato come inserite tutte le spese del '+y+'.':'Nessuna fattura pagata nel '+y+'.'}</p>`}
+  </section>
+  <section class="panel"><header><h2>Come si inseriscono</h2></header><div class="body"><ol class="ststeps">
+    <li>Entra su <b>sistemats.it</b> con SPID, CIE o le credenziali del Sistema TS, poi apri <b>Spese sanitarie</b> e scegli l’inserimento di un nuovo documento.</li>
+    <li>Per ogni riga di questo elenco: tipo documento <b>Fattura</b>, numero, data del documento, data del pagamento, pagamento tracciato <b>SI</b>/<b>NO</b> e codice fiscale del paziente (vuoto e con <b>opposizione</b> se il paziente si è opposto).</li>
+    <li>Aggiungi la voce di spesa: tipo <b>SP</b> (prestazioni sanitarie), l’importo indicato (prestazioni più contributo integrativo) e la natura IVA <b>${stsNat({})}</b> ${DB.me.regime==='forfettario'?'(regime forfettario)':'(esente, art. 10)'}.</li>
+    <li>Se c’è la marca da bollo, aggiungila come <b>voce separata</b> da 2,00 € con natura <b>N1</b>.</li>
+    <li>Salva sul portale, poi spunta la riga qui: così sai cosa resta da fare.</li></ol>
+    <p class="muted small" style="margin:8px 0 0">Indicazioni prese dalle FAQ del Sistema TS e dagli Ordini degli psicologi. Prima del primo invio fatti confermare dal commercialista il tipo di spesa e la gestione del contributo integrativo e del bollo.</p></div></section>`;
+}
+function stsCsv(y){const rows=stsRows(y);const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;const n=v=>v.toFixed(2).replace('.',',');
+  const head=['Inserita','Paziente','Codice fiscale cittadino','Opposizione','Tipo documento','Numero documento','Data documento','Data pagamento','Pagamento tracciato','Tipo spesa','Importo','Natura IVA','Bollo','Natura bollo'];
+  const body=rows.map(i=>{const p=pat(i.patientId)||{};const opp=i.ts===false;return [i.stsAt?fmtD(i.stsAt):'',full(p),opp?'':(p.cf||''),opp?'SI':'NO','Fattura',i.num,fmtD(i.date),fmtD(stsPay(i)),i.trac===false?'NO':'SI','SP',n(r2(i.imp+i.contr)),stsNat(i),i.bollo?n(i.bollo):'',i.bollo?'N1':'']});
+  const csv='\ufeff'+[head,...body].map(r=>r.map(q).join(';')).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`spese-sistema-ts-${y}.csv`;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 
 /* ---------- Studi ---------- */
 function costoStudio(s,ym){
@@ -1427,6 +1493,9 @@ document.addEventListener('input',e=>{const t=e.target;if(!t.form)return;
   if(t.name==='citta'){loadComuni().then(()=>{comuniFill(t.value);if(COMUNI.list.some(c=>c.k===normC(t.value)&&c.n===t.value))comuneApply(t.form,true)})}
   else if(t.name==='prov'){const v=t.value.toUpperCase();if(v!==t.value)t.value=v}
   else if(t.name==='cap'&&/^\d{5}$/.test(t.value.trim()))loadComuni().then(()=>capApply(t.form))});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.act==='stsMark'){const i=DB.invoices.find(x=>x.id===t.dataset.id);if(!i)return;if(t.checked)i.stsAt=T;else delete i.stsAt;save();setTimeout(render,250);toast(t.checked?'Segnata come inserita':'Tolta dalle inserite');return}
+  if(t.dataset.sts==='year'){S.stsY=+t.value;render();return}});
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.res!=='pick'||!S.res)return;if(S.res.mode==='anno')S.res.y=+t.value;else S.res.ym=t.value;render()});
 document.addEventListener('change',e=>{const t=e.target;if(t.form&&t.name==='citta')loadComuni().then(()=>comuneApply(t.form,false))});
 
@@ -1915,9 +1984,14 @@ function invDetail(id){
       <tr class="tot"><td>Totale</td><td class="r num">${euro(i.tot)}</td></tr></tbody></table>
     <p class="legal">${legal}</p></div>
     ${(i.fromAddr??addrOf(m))?'':'<p class="muted small" style="margin:0">Manca il tuo indirizzo: aggiungilo in Profilo → Dati professionali, comparirà nelle prossime fatture.</p>'}
-    <label class="check" style="border:0"><input type="checkbox" name="paid" id="iPaid" ${i.paid?'checked':''}><span>Pagamento ricevuto</span></label>`,
+    <label class="check" style="border:0"><input type="checkbox" name="paid" id="iPaid" ${i.paid?'checked':''}><span>Pagamento ricevuto</span></label>
+    <div class="fgrid" id="iPayWrap" ${i.paid?'':'hidden'}><label>Data del pagamento<input type="date" name="paidDate" value="${i.paidDate||(i.paid?i.date:T)}" max="${T}"></label>
+      <label>Modalità<select name="trac">${opt('si','Tracciabile (bonifico, carta, bancomat)',i.trac===false?'no':'si')}${opt('no','Contanti',i.trac===false?'no':'si')}</select></label>
+      <p class="span2 muted small" style="margin:0">Servono per il Sistema Tessera Sanitaria: le spese si comunicano in base alla data del pagamento. Se il pagamento è anche solo in parte in contanti, scegli Contanti.</p></div>`,
     `<button type="button" class="btn" data-act="pdfOpen" data-id="${i.id}">Apri PDF</button><button type="button" class="btn" data-act="pdfDown" data-id="${i.id}">Scarica PDF</button><button type="button" class="btn" data-act="pdfMail" data-id="${i.id}">Invia per email</button><button type="button" class="btn" data-act="openPt" data-id="${p.id}">Scheda paziente</button><button class="btn primary">Salva</button>`,
-    f=>{i.paid=!!f.paid;toast(i.paid?'Fattura segnata come pagata':'Fattura aggiornata')});
+    f=>{i.paid=!!f.paid;if(i.paid){if(f.paidDate&&f.paidDate<i.date){toast('Il pagamento non può essere precedente alla fattura');return false}i.paidDate=f.paidDate||T;i.trac=f.trac!=='no'}else{delete i.paidDate;delete i.trac;delete i.stsAt}
+      toast(i.paid?'Fattura segnata come pagata':'Fattura aggiornata')});
+  $('#iPaid').addEventListener('change',e=>{$('#iPayWrap').hidden=!e.target.checked});
 }
 function studioForm(s){
   const x=s||{nome:'',indirizzo:'',nota:'',costo:{tipo:'nessuno',valore:0},col:COLORI.find(c=>!activeStudi().some(q=>q.col===c))||'--c5',orari:{}};
@@ -2014,6 +2088,10 @@ document.addEventListener('click',e=>{
     case 'newInv':invForm(el.dataset.p);break;
     case 'inv':invDetail(id);break;
     case 'invF':S.invFilter=el.dataset.v;render();break;
+    case 'billTab':S.bill=el.dataset.v;render();break;
+    case 'stsAll':S.stsAll=el.dataset.v==='1';render();break;
+    case 'stsCsv':stsCsv(+el.dataset.v);break;
+    case 'stsCopy':{const v=el.dataset.v;(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>toast('Copiato: '+v),()=>toast(v));break}
     case 'resMode':{const R=S.res;R.mode=el.dataset.v;if(R.mode==='anno')R.y=+R.ym.slice(0,4);render();break}
     case 'resStep':{const R=S.res,d=+el.dataset.v;if(R.mode==='anno')R.y+=d;else{const all=resMesi(),i=all.indexOf(R.ym)+d;if(all[i])R.ym=all[i]}render();break}
     case 'resMese':S.res.mode='mese';S.res.ym=el.dataset.v;render();break;

@@ -137,6 +137,9 @@ main{padding-block:26px 60px;padding-inline:clamp(16px,3vw,36px);min-width:0;dis
 .grow{flex:1;min-width:0}
 .tbl-wrap{overflow-x:auto}
 .billtabs{margin:-4px 0 14px}
+.chip.nb{background:var(--surface-2);color:var(--muted)}.nbt{font-style:italic}
+.ubd{flex-basis:100%;margin:2px 0 0 22px;font-size:.88rem}.ubd summary{cursor:pointer;color:var(--muted);font-weight:700;font-size:.82rem}
+.ubd ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}.ubd li{display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px dashed var(--line)}.ubd li>span:first-child{flex:1;min-width:0}
 .cpy{font:inherit;font-variant-numeric:tabular-nums;background:var(--surface-2);border:1px dashed var(--line);border-radius:3px;padding:2px 7px;cursor:pointer;color:var(--fg);white-space:nowrap}
 .cpy:hover{border-style:solid;border-color:var(--fg)}
 .ststbl td{vertical-align:top}.ststbl tr.stsdone td{opacity:.55}.stsck input{width:20px;height:20px;margin:2px 0}
@@ -854,12 +857,15 @@ function seed(prof,st){const L=prof==='logopedia',N=prof==='neuropsicomotricita'
   });
   studi[0].link='https://meet.google.com/abc-defg-hij';
   if(!N){appts.filter(a=>a.patientId===patients[3].id&&a.date>=iso(addDays(W0,-14))).forEach(a=>{a.online=true});patients[3].consensi.online=true}
+  // esempi di prestazioni non da fatturare: un primo colloquio gratuito e un paio di assenze giustificate
+  {const pc=appts.filter(a=>a.type==='Primo colloquio'&&a.status==='svolto');if(pc[1])pc[1].noBill='Primo colloquio gratuito';
+   appts.filter(a=>a.status==='assente'&&a.date>=iso(addDays(W0,-28))&&a.date<T).slice(0,2).forEach(a=>a.noBill='Assenza giustificata')}
   appts.filter(a=>a.status==='svolto'&&a.date>=iso(addDays(W0,-21))).forEach((a,i)=>{
     if(a.date>=iso(addDays(W0,-7))&&i%4===0)return;
     notes.push({id:uid(),patientId:a.patientId,apptId:a.id,date:a.date,text:noteTxt[i%3]});
   });
   const groups={};
-  appts.filter(a=>(a.status==='svolto'||a.status==='assente')&&a.date<iso(W0)).forEach(a=>{
+  appts.filter(a=>(a.status==='svolto'||a.status==='assente')&&!a.noBill&&a.date<iso(W0)).forEach(a=>{
     const pi=patients.findIndex(p=>p.id===a.patientId);
     if(pi%3===0&&a.date>=iso(addDays(W0,-7)))return;
     const k=a.patientId+'|'+a.date.slice(0,7);(groups[k]=groups[k]||[]).push(a);
@@ -974,7 +980,13 @@ const consensoOk=p=>p.consensi.informato&&p.consensi.privacy&&(ageOf(p.nascita)>
 const consMissing=p=>!p.consensi.informato?'Consenso informato non firmato':!p.consensi.privacy?'Informativa privacy non firmata':(ageOf(p.nascita)<18&&!p.consensi.entrambi)?'Manca la firma del secondo genitore':'Manca il consenso alla seduta online';
 const safeLink=u=>/^https:\/\/[^\s"'<>]+$/i.test(u||'')?u:'';
 const apptLink=a=>a.online?safeLink(a.link||studio(a.studioId).link):'';
-const billable=a=>(a.status==='svolto'||a.status==='assente');
+// "Svolta o assente" = prestazione resa; "billable" = da mettere in fattura (esclude quelle segnate come non da fatturare, sull'appuntamento o sul paziente)
+const resa=a=>a.status==='svolto'||a.status==='assente';
+const noBillWhy=a=>a.invoiceId?'':(a.noBill||((pat(a.patientId)||{}).noBill)||'');
+const billable=a=>resa(a)&&!noBillWhy(a);
+const NOBILL=['Primo colloquio gratuito','Seduta gratuita','Assenza giustificata','Convenzione / pagata da un ente','Pro bono','Altro motivo'];
+const nbOpts=(sel,blank='Da fatturare')=>`<option value="">${blank}</option>${[...new Set([...NOBILL,...(sel?[sel]:[])])].map(m=>opt(m,'Non da fatturare · '+m,sel)).join('')}`;
+const nbTag=a=>{const w=resa(a)&&noBillWhy(a);return w?`<span class="chip nb" title="${esc(w)}">Non fatturata</span>`:''};
 const unbilled=()=>DB.appts.filter(a=>billable(a)&&!a.invoiceId&&a.date<=T&&inStudio(a));
 const STATI={prenotato:['Prenotato',''],svolto:['Svolto','good'],assente:['Assente','warn'],disdetto:['Disdetto','bad']};
 const stChip=s=>`<span class="chip ${STATI[s][1]}">${STATI[s][0]}</span>`;
@@ -1075,7 +1087,7 @@ function vAgenda(){
     return `<div class="daycol ${d===T?'today':''}" data-act="slot" data-d="${d}">${av}${allday.map(x=>`<div class="persday" data-act="pers" data-id="${x.id}" title="${esc(x.titolo)} · tutto il giorno"><span>${esc(x.titolo)}</span></div>`).join('')}${d===T?'<div class="now" id="now" hidden></div>':''}${out.map(a=>{const top=Math.max(0,(toMin(a.start)-H0*60)/60*PX),h=Math.max(16,(Math.min(toMin(a.start)+a.dur,H1*60)-Math.max(toMin(a.start),H0*60))/60*PX-2),w=100/a._n;
       if(a._pers)return `<div class="ev pers" data-act="pers" data-id="${a.id}" style="top:${top}px;height:${h}px;left:calc(${a._l*w}% + 3px);width:calc(${w}% - 6px)" title="${esc(a.titolo)} · ${persWhen(a)} · impegno personale"><b>${esc(a.titolo)}</b><span class="t">${a.start}–${persEnd(a)}</span></div>`;
       const p=pat(a.patientId);
-      const tr=TG.sent&&TG.sent[a.id];return `<div class="ev ${a.status}${a.online?' online':''}${tr?' tg-'+tr.status:''}" data-act="appt" data-id="${a.id}" style="${sCol(a.studioId)};top:${top}px;height:${h}px;left:calc(${a._l*w}% + 3px);width:calc(${w}% - 6px)" title="${esc(full(p))} · ${a.start} · ${esc(studio(a.studioId).nome)} · ${STATI[a.status][0]}${tr?' · Telegram: '+({inviato:'promemoria inviato',confermato:'confermato',disdetta:'chiede di disdire',errore:'promemoria non inviato'}[tr.status]||''):''}"><b>${esc(p.cognome)} ${esc(p.nome[0])}.</b><span class="t">${a.start} · ${a.online?'<span class="on">online</span> · ':''}${a.type==='Seduta'?esc(studio(a.studioId).nome):a.type}</span></div>`}).join('')}</div>`}).join('');
+      const tr=TG.sent&&TG.sent[a.id];return `<div class="ev ${a.status}${a.online?' online':''}${tr?' tg-'+tr.status:''}" data-act="appt" data-id="${a.id}" style="${sCol(a.studioId)};top:${top}px;height:${h}px;left:calc(${a._l*w}% + 3px);width:calc(${w}% - 6px)" title="${esc(full(p))} · ${a.start} · ${esc(studio(a.studioId).nome)} · ${STATI[a.status][0]}${tr?' · Telegram: '+({inviato:'promemoria inviato',confermato:'confermato',disdetta:'chiede di disdire',errore:'promemoria non inviato'}[tr.status]||''):''}"><b>${esc(p.cognome)} ${esc(p.nome[0])}.</b><span class="t">${a.start} · ${a.online?'<span class="on">online</span> · ':''}${a.type==='Seduta'?esc(studio(a.studioId).nome):a.type}${noBillWhy(a)?' · <span class="nbt">non fatt.</span>':''}</span></div>`}).join('')}</div>`}).join('');
   const hours=[...Array(H1-H0)].map((_,i)=>`<span style="top:${i*PX}px">${pad(H0+i)}:00</span>`).join('');
   return `<div class="head"><div><div class="eyebrow">Settimana · ${S.studio==='tutti'?'tutti gli studi':esc(studio(S.studio).nome)}</div><h1>${W.getDate()} ${MESI[W.getMonth()].slice(0,3)} – ${endD.getDate()} ${MESI[endD.getMonth()].slice(0,3)} ${endD.getFullYear()}</h1></div>
     <div class="row"><button class="btn" data-act="wk" data-v="-1" aria-label="Settimana precedente">‹</button><button class="btn" data-act="wk" data-v="0">Oggi</button><button class="btn" data-act="wk" data-v="1" aria-label="Settimana successiva">›</button><button class="btn" data-act="newPers">Impegno personale</button><button class="btn primary" data-act="newAppt">Nuovo appuntamento</button></div></div>
@@ -1116,7 +1128,7 @@ function tAnag(p){
   return `<header><h2>Dati anagrafici</h2><button class="btn small" data-act="editPt">Modifica</button></header><div class="body"><dl class="kv">
     <dt>Data di nascita</dt><dd>${p.nascita?`${fmtD(p.nascita)} (${ageOf(p.nascita)} anni)`:'—'}</dd><dt>Luogo di nascita</dt><dd>${esc(p.lnasc)||'—'}</dd><dt>Sesso</dt><dd>${p.sesso==='F'?'Femmina':p.sesso==='M'?'Maschio':'—'}</dd><dt>Codice fiscale</dt><dd><span class="mono">${esc(p.cf)||'—'}</span>${(()=>{const r=cfAnalyze(p.cf,p);return r.level==='bad'?' <span class="chip bad">Non valido</span>':r.level==='warn'?' <span class="chip warn">Da controllare</span>':''})()}</dd>
     <dt>Indirizzo</dt><dd>${esc(addrOf(p))||'—'}</dd><dt>Telefono</dt><dd>${esc(p.tel)||'—'}</dd><dt>Email</dt><dd>${esc(p.email)||'—'}</dd>
-    <dt>Inviato da</dt><dd>${esc(p.invio)||'—'}</dd><dt>Studio abituale</dt><dd>${esc(studio(p.studioId).nome)}</dd>
+    <dt>Inviato da</dt><dd>${esc(p.invio)||'—'}</dd><dt>Studio abituale</dt><dd>${esc(studio(p.studioId).nome)}</dd>${p.noBill?`<dt>Fatturazione</dt><dd><span class="chip nb">Non da fatturare</span> ${esc(p.noBill)}</dd>`:''}
     ${p.tutori.map(t=>`<dt>${esc(t.rel)}</dt><dd>${esc(t.nome)}${t.tel?` · ${esc(t.tel)}`:''}</dd>`).join('')}
   </dl></div>`;
 }
@@ -1178,7 +1190,7 @@ function tCons(p){
 function tAppts(p){
   const as=DB.appts.filter(a=>a.patientId===p.id).sort((a,b)=>(b.date+b.start).localeCompare(a.date+a.start));
   return `<header><h2>Appuntamenti</h2><button class="btn small" data-act="newAppt" data-p="${p.id}">Prenota</button></header><div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Ora</th><th>Tipo</th><th>Studio</th><th>Stato</th><th>Fattura</th></tr></thead><tbody>
-  ${as.map(a=>`<tr class="click" data-act="appt" data-id="${a.id}"><td>${fmtLong(a.date)}</td><td class="num">${a.start}</td><td>${a.type}</td><td>${esc(studio(a.studioId).nome)}</td><td>${stChip(a.status)} ${tgLabel(a)}</td><td>${a.invoiceId?`<span class="mono">${DB.invoices.find(i=>i.id===a.invoiceId).num}</span>`:billable(a)&&a.date<=T?'<span class="chip warn">Da fatturare</span>':''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nessun appuntamento.</td></tr>'}
+  ${as.map(a=>`<tr class="click" data-act="appt" data-id="${a.id}"><td>${fmtLong(a.date)}</td><td class="num">${a.start}</td><td>${a.type}</td><td>${esc(studio(a.studioId).nome)}</td><td>${stChip(a.status)} ${tgLabel(a)}</td><td>${a.invoiceId?`<span class="mono">${DB.invoices.find(i=>i.id===a.invoiceId).num}</span>`:billable(a)&&a.date<=T?'<span class="chip warn">Da fatturare</span>':nbTag(a)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nessun appuntamento.</td></tr>'}
   </tbody></table></div>`;
 }
 function tInv(p){
@@ -1209,8 +1221,11 @@ function vBilling(){
     <div class="stat"><span>Fatturato ${TODAY.getFullYear()}</span><b>${euro(all.filter(i=>i.date.slice(0,4)===T.slice(0,4)).reduce((s,i)=>s+i.tot,0))}</b></div>
   </div>
   <section class="panel"><header><h2>Prestazioni da fatturare</h2><span class="muted" style="font-size:.85rem">Le assenze non disdettate sono fatturabili</span></header>
-    ${Object.keys(byP).length?`<ul class="list">${Object.entries(byP).map(([pid,as])=>{const p=pat(pid);const c=calcInv(as.map(a=>lineOf(a,DB.me)),DB.me.cassa);return `<li style="${sCol(as[0].studioId)}"><span class="dot"></span><div class="grow"><b>${esc(full(p))}</b><div class="muted" style="font-size:.85rem">${as.length} ${as.length>1?'prestazioni':'prestazione'} · ${esc(studio(as[0].studioId).nome)} · dal ${fmtD(as[0].date)}</div></div><span class="num">${euro(c.tot)}</span><button class="btn small primary" data-act="newInv" data-p="${pid}">Emetti</button></li>`}).join('')}</ul>`:'<p class="empty">Tutte le prestazioni svolte sono fatturate.</p>'}
+    ${Object.keys(byP).length?`<ul class="list">${Object.entries(byP).map(([pid,as])=>{const p=pat(pid);const c=calcInv(as.map(a=>lineOf(a,DB.me)),DB.me.cassa);return `<li style="${sCol(as[0].studioId)};flex-wrap:wrap"><span class="dot"></span><div class="grow"><b>${esc(full(p))}</b><div class="muted" style="font-size:.85rem">${as.length} ${as.length>1?'prestazioni':'prestazione'} · ${esc(studio(as[0].studioId).nome)} · dal ${fmtD(as[0].date)}</div></div><span class="num">${euro(c.tot)}</span><button class="btn small primary" data-act="newInv" data-p="${pid}">Emetti</button>
+      <details class="ubd"><summary>Vedi le prestazioni</summary><ul>${as.map(a=>`<li><span>${cap(fmtLong(a.date))} · ${a.start} · ${a.type}${a.status==='assente'?' · <span class="chip warn">Assente</span>':''}</span><span class="num">${euro(priceOf(a,DB.me))}</span><button type="button" class="btn small" data-act="noBill" data-id="${a.id}">Non fatturare</button></li>`).join('')}</ul></details></li>`}).join('')}</ul>`:'<p class="empty">Tutte le prestazioni svolte sono fatturate.</p>'}
   </section>
+  ${(()=>{const nb=DB.appts.filter(a=>resa(a)&&!a.invoiceId&&a.date<=T&&inStudio(a)&&noBillWhy(a)).sort((a,b)=>b.date.localeCompare(a.date));if(!nb.length)return'';const sh=S.nbAll?nb:nb.slice(0,8);
+    return `<section class="panel"><header><h2>Non da fatturare</h2><span class="muted" style="font-size:.85rem">${nb.length} ${nb.length===1?'prestazione resa che non andrà':'prestazioni rese che non andranno'} in fattura</span></header><ul class="list">${sh.map(a=>{const p=pat(a.patientId);return `<li style="${sCol(a.studioId)}"><span class="dot"></span><div class="grow"><a href="#" data-act="appt" data-id="${a.id}"><b>${esc(full(p))}</b></a><div class="muted" style="font-size:.85rem">${cap(fmtLong(a.date))} · ${a.type} · ${esc(noBillWhy(a))}${!a.noBill&&p.noBill?' (impostato sul paziente)':''}</div></div>${a.noBill?`<button type="button" class="btn small" data-act="reBill" data-id="${a.id}">Rimetti da fatturare</button>`:`<button type="button" class="btn small" data-act="openPt" data-id="${p.id}">Scheda paziente</button>`}</li>`}).join('')}</ul>${nb.length>sh.length?`<p style="margin:0;padding:8px 16px 14px"><button type="button" class="linkbtn" data-act="nbAll">Mostra tutte (${nb.length})</button></p>`:''}</section>`})()}
   <section class="panel"><header><h2>Fatture emesse</h2><div class="pills">${[['tutte','Tutte'],['aperte','Da incassare'],['pagate','Pagate']].map(([k,l])=>`<button class="pill" data-act="invF" data-v="${k}" aria-pressed="${S.invFilter===k}">${l}</button>`).join('')}</div></header>${invTable(shown)}</section>
   <p class="muted small" style="margin:0;max-width:75ch">Le fatture per prestazioni sanitarie ai pazienti privati si emettono in formato cartaceo o PDF, non come fattura elettronica. I dati di spesa vanno trasmessi al Sistema Tessera Sanitaria, salvo opposizione del paziente.</p>`;
 }
@@ -1276,8 +1291,8 @@ function stsCsv(y){const rows=stsRows(y);const q=v=>`"${String(v??'').replace(/"
 /* ---------- Studi ---------- */
 function costoStudio(s,ym){
   const as=DB.appts.filter(a=>a.studioId===s.id&&a.date.slice(0,7)===ym&&a.status!=='disdetto');
-  const done=as.filter(a=>billable(a)&&a.date<=T);
-  const compensi=done.reduce((x,a)=>x+priceOf(a,DB.me),0);
+  const done=as.filter(a=>resa(a)&&a.date<=T);
+  const compensi=done.filter(billable).reduce((x,a)=>x+priceOf(a,DB.me),0);
   const ore=as.reduce((x,a)=>x+a.dur,0)/60;
   const v=+s.costo.valore||0;
   const costo=s.costo.tipo==='mese'?(studioInUso(s,ym)?v:0):s.costo.tipo==='ora'?r2(ore*v):s.costo.tipo==='percentuale'?r2(compensi*v/100):0;
@@ -1812,6 +1827,7 @@ function apptForm(pre={}){
     <label>Durata<select name="dur" id="aDur">${[30,45,50,60,90].map(d=>opt(String(d),d+' minuti',String(P_().dur||50))).join('')}</select></label>
     <label>Modalità<select name="mode" id="aMode"><option value="studio">In studio</option><option value="online">Online (videochiamata)</option></select></label>
     <label class="span2" id="aLinkWrap" hidden>Link della videochiamata<input name="link" id="aLink" placeholder="https://meet.google.com/…"></label>
+    <label>Fatturazione<select name="nb" id="aNb">${nbOpts('')}</select></label>
     <label>Ripeti ogni settimana per<select name="rep" id="aRep">${[1,4,8,12].map(n=>opt(String(n),n===1?'Solo questa volta':`${n} settimane`,'1')).join('')}</select></label>
     <p class="span2 muted" id="aWarn" style="margin:0;font-size:.85rem"></p></div>`,
     `${pid?'':'<button type="button" class="btn" data-act="apptToPers">Impegno personale</button>'}<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">Prenota</button>`,
@@ -1823,7 +1839,7 @@ function apptForm(pre={}){
         const same=DB.appts.filter(a=>a.date===date&&a.status!=='disdetto');
         if(same.some(a=>toMin(a.start)<e&&toMin(a.start)+a.dur>s)||persClash(date,s,e).length)clash++;
         if(f.mode!=='online'&&same.some(a=>!a.online&&a.studioId!==f.studioId&&Math.min(Math.abs(toMin(a.start)-e),Math.abs(s-(toMin(a.start)+a.dur)))<60))viaggio++;
-        DB.appts.push({id:uid(),online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():'',patientId:f.patientId,studioId:f.studioId,date,start:f.start,dur:+f.dur,type:f.type,status:'prenotato',invoiceId:null})}
+        DB.appts.push({id:uid(),online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():'',patientId:f.patientId,studioId:f.studioId,date,start:f.start,dur:+f.dur,type:f.type,status:'prenotato',invoiceId:null,...(f.nb?{noBill:f.nb}:{})})}
       const w=[clash?`${clash} sovrapposizioni`:'',viaggio?`meno di un’ora per spostarti da un altro studio`:''].filter(Boolean).join(' · ');
       toast((n>1?`${n} appuntamenti prenotati`:'Appuntamento prenotato')+(w?` · attenzione: ${w}`:''));
     });
@@ -1842,9 +1858,10 @@ function apptDetail(id){
   const note=DB.notes.find(n=>n.apptId===a.id);
   modal(esc(full(p)),`<dl class="kv"><dt>Quando</dt><dd>${fmtLong(a.date)}, ${a.start}–${hhmm(toMin(a.start)+a.dur)}</dd><dt>Tipo</dt><dd>${a.type}</dd><dt>Studio</dt><dd>${esc(studio(a.studioId).nome)}</dd><dt>Modalità</dt><dd>${a.online?`Online (videochiamata)${apptLink(a)?` · <a href="${esc(apptLink(a))}" target="_blank" rel="noopener">Apri la videochiamata</a>`:' · <span class="muted">nessun link indicato</span>'}`:'In studio'}</dd><dt>Tariffa</dt><dd>${euro(priceOf(a,DB.me))}</dd>${TG.configured&&p.consensi.telegram?`<dt>Telegram</dt><dd>${tgLabel(a)||'<span class="muted">Promemoria non ancora inviato</span>'}${TG.sent[a.id]&&TG.sent[a.id].second?' <span class="muted small">· secondo promemoria inviato</span>':''}${tgCanSend(a)?` <button type="button" class="linkbtn" data-act="tgSend" data-id="${a.id}">Invia ${TG.sent[a.id]?'di nuovo':'ora'}</button>`:TG.links[p.id]?'':' <span class="muted small">· il paziente non ha collegato Telegram</span>'}</dd>`:''}${a.invoiceId?`<dt>Fattura</dt><dd class="mono">${DB.invoices.find(i=>i.id===a.invoiceId).num}</dd>`:''}</dl>
     <label class="fl">Stato<select name="status" id="dStatus" ${a.invoiceId?'disabled':''}>${Object.entries(STATI).map(([k,[l]])=>opt(k,l,a.status)).join('')}</select></label>
+    ${a.invoiceId?'':p.noBill?`<p class="muted small" style="margin:0">Non da fatturare: per questo paziente è impostato «${esc(p.noBill)}» (scheda paziente → Modifica).</p>`:`<label class="fl">Fatturazione<select name="nb" id="dNb">${nbOpts(a.noBill||'')}</select></label>`}
     ${note?`<div><div class="eyebrow">Nota di seduta</div><p style="margin:4px 0 0">${esc(note.text)}</p></div>`:''}`,
     `${!a.invoiceId?`<button type="button" class="btn danger" data-act="delAppt" data-id="${a.id}">Elimina</button>`:''}${!a.invoiceId?`<button type="button" class="btn" data-act="editAppt" data-id="${a.id}">Modifica</button>`:''}<button type="button" class="btn" data-act="openPt" data-id="${p.id}">Scheda paziente</button>${a.status==='svolto'&&!note?`<button type="button" class="btn" data-act="note" data-id="${a.id}">Scrivi nota</button>`:''}<button class="btn primary">Salva</button>`,
-    f=>{if(f.status)a.status=f.status;toast('Appuntamento aggiornato')});
+    f=>{if(f.status)a.status=f.status;if('nb' in f&&!a.invoiceId){if(f.nb)a.noBill=f.nb;else delete a.noBill}toast('Appuntamento aggiornato')});
 }
 function apptEditForm(id){
   const a=DB.appts.find(x=>x.id===id),p=pat(a.patientId);
@@ -1861,6 +1878,7 @@ function apptEditForm(id){
     <label>Modalità<select name="mode" id="eMode"><option value="studio" ${a.online?'':'selected'}>In studio</option><option value="online" ${a.online?'selected':''}>Online (videochiamata)</option></select></label>
     <label id="eLinkWrap" ${a.online?'':'hidden'}>Link della videochiamata<input name="link" id="eLink" value="${esc(a.link||'')}" placeholder="${esc(studio(a.studioId).link||'https://…')}"></label>
     <label>Stato<select name="status" id="eStatus">${Object.entries(STATI).map(([k,[l]])=>opt(k,l,a.status)).join('')}</select></label>
+    <label>Fatturazione<select name="nb">${nbOpts(a.noBill||'')}</select></label>
     ${series.length?`<label class="check span2" style="border:0;padding:0;flex-direction:row;font-weight:400;color:var(--fg)"><input type="checkbox" name="series" id="eSeries"><span><b>${series.length===1?'Applica anche all’appuntamento successivo della serie':`Applica anche ai ${series.length} appuntamenti successivi della serie`}</b><br><span class="muted small">Stesso giorno e stessa ora ogni settimana: cambiano anche loro orario, studio, tipo e durata, e la data si sposta degli stessi giorni.</span></span></label>`:''}
     <div class="span2 conflict" id="eConflict" hidden></div>
     <p class="span2 muted" id="eWarn" style="margin:0;font-size:.85rem"></p></div>`,
@@ -1885,7 +1903,7 @@ function apptEditForm(id){
       return false;
     }
     list.forEach(x=>Object.assign(x,{date:target(x),start:f.start,studioId:f.studioId,type:f.type,dur:+f.dur,online:f.mode==='online',link:f.mode==='online'?(f.link||'').trim():''}));
-    a.status=f.status;
+    a.status=f.status;if(f.nb)a.noBill=f.nb;else delete a.noBill;
     toast((list.length>1?`${list.length} appuntamenti modificati`:'Appuntamento modificato')+(conf.length?' · salvato sopra un orario già occupato':''));
   });
   let confirmed=false;
@@ -1917,6 +1935,7 @@ function patientForm(p){
     <label class="span2">Codice fiscale<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="cf" id="pf-cf" value="${esc(x.cf)}" maxlength="16" autocapitalize="characters" spellcheck="false" autocomplete="off" style="flex:1;font-family:var(--f-mono);letter-spacing:.04em"><button type="button" class="btn" data-act="cfCalc">Calcola</button></span></label>
     <p class="span2 small cfmsg" id="pf-cfmsg" role="status" hidden></p>
     <label class="span2">Studio abituale<select name="studioId" id="pf-studio">${activeStudi().map(r=>opt(r.id,r.nome,x.studioId)).join('')}</select></label>
+    <label class="span2">Fatturazione<select name="nb">${nbOpts(x.noBill||'','Fattura le sue prestazioni')}</select><span class="muted small" style="font-weight:400">Scegli «Non da fatturare» per un paziente pro bono o seguito in convenzione: le sue prestazioni non finiranno tra quelle da fatturare.</span></label>
     ${addrFields('pf',x,'Indirizzo di residenza')}
     ${fld('tel','Telefono',x.tel,'tel')}${fld('email','Email',x.email,'email')}
     <label class="span2">Inviato da<input name="invio" id="pf-invio" value="${esc(x.invio)}" placeholder="Medico, scuola, accesso diretto…"></label>
@@ -1929,7 +1948,7 @@ function patientForm(p){
     if(addrBad(f)){toast(addrBad(f));return false}
     {const r=cfAnalyze(f.cf,f);if(r.level==='bad'){toast(r.msg);$('#pf-cf').focus();return false}}
     const tutori=[0,1].filter(i=>f['t'+i+'nome'].trim()).map(i=>({nome:f['t'+i+'nome'].trim(),rel:t(i).rel,tel:f['t'+i+'tel']}));
-    const ln=birthResolve(f.lnasc);const data={...addrData(f),sesso:f.sesso||'',lnasc:ln?ln.label:(f.lnasc||'').trim(),lnascCod:ln?ln.cod:'',nome:f.nome.trim(),cognome:f.cognome.trim(),nascita:f.nascita,cf:cfNorm(f.cf),studioId:f.studioId,tel:f.tel,email:f.email,invio:f.invio,tutori};
+    const ln=birthResolve(f.lnasc);const data={...addrData(f),sesso:f.sesso||'',lnasc:ln?ln.label:(f.lnasc||'').trim(),lnascCod:ln?ln.cod:'',nome:f.nome.trim(),cognome:f.cognome.trim(),nascita:f.nascita,cf:cfNorm(f.cf),studioId:f.studioId,tel:f.tel,email:f.email,invio:f.invio,tutori,noBill:f.nb||''};
     if(p){Object.assign(p,data);toast('Dati aggiornati')}
     else{const np={id:uid(),...data,motivo:f.motivo,anamnesi:'',obiettivi:[],consensi:{informato:false,privacy:false,entrambi:false,ts:'ok'}};DB.patients.push(np);S.view='paziente';S.pid=np.id;S.ptab='consensi';toast('Paziente creato · raccogli i consensi')}
   });
@@ -2089,6 +2108,11 @@ document.addEventListener('click',e=>{
     case 'inv':invDetail(id);break;
     case 'invF':S.invFilter=el.dataset.v;render();break;
     case 'billTab':S.bill=el.dataset.v;render();break;
+    case 'noBill':{const a=DB.appts.find(x=>x.id===id);if(!a)break;const p=pat(a.patientId);
+      modal('Non fatturare',`<p style="margin:0">${esc(full(p))} · ${cap(fmtLong(a.date))} alle ${a.start} · ${a.type}${a.status==='assente'?' (assente)':''}</p><label class="fl">Motivo<select name="nb" required>${NOBILL.map(m=>opt(m,m,a.status==='assente'?'Assenza giustificata':a.type==='Primo colloquio'?'Primo colloquio gratuito':'Seduta gratuita')).join('')}</select></label><p class="muted small" style="margin:0">La prestazione resta in agenda e nei resoconti, ma con compenso zero. Puoi sempre rimetterla da fatturare.</p>`,
+        `<button type="button" class="btn" data-act="close">Annulla</button><button class="btn primary">Non fatturare</button>`,f=>{a.noBill=f.nb;toast('Prestazione tolta da quelle da fatturare')});break}
+    case 'reBill':{const a=DB.appts.find(x=>x.id===id);if(a){delete a.noBill;save();render();toast('Prestazione di nuovo da fatturare')}break}
+    case 'nbAll':S.nbAll=true;render();break;
     case 'stsAll':S.stsAll=el.dataset.v==='1';render();break;
     case 'stsCsv':stsCsv(+el.dataset.v);break;
     case 'stsCopy':{const v=el.dataset.v;(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>toast('Copiato: '+v),()=>toast(v));break}

@@ -137,7 +137,9 @@ main{padding-block:26px 60px;padding-inline:clamp(16px,3vw,36px);min-width:0;dis
 .grow{flex:1;min-width:0}
 .tbl-wrap{overflow-x:auto}
 .billtabs{margin:-4px 0 14px}
-.fixopts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.fixopt{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);color:var(--fg);font:inherit;cursor:pointer}.fixopt:hover{border-color:var(--fg)}
+.fixopts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.check .amt{width:88px;flex:0 0 auto;text-align:right;font-variant-numeric:tabular-nums;padding:5px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--fg);font:inherit}
+.check .amt:focus{outline:2px solid var(--fg);outline-offset:1px}.fixopt{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);color:var(--fg);font:inherit;cursor:pointer}.fixopt:hover{border-color:var(--fg)}
 @media (max-width:640px){.fixopts{grid-template-columns:minmax(0,1fr)}}
 .newpt{border:1px dashed var(--line);border-radius:var(--r);padding:10px 12px;background:var(--surface-2)}
 .helpgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -951,7 +953,7 @@ function shareLines(lines,pct,part){return lines.map(l=>{const a1=r2(l.amount*pc
   return {...l,amount:part===1?a1:r2(l.amount-r2(l.amount*(100-pct)/100)),desc:`${l.desc} – quota ${pct}%`}})}
 function makeInvoice(db,pat,list,date,extra=[],o={}){
   const me=db.me;const n=db.invoices.filter(i=>i.date.slice(0,4)===date.slice(0,4)).length+1;
-  let lines=list.map(a=>lineOf(a,me)).concat(extra);if(o.share)lines=shareLines(lines,o.share.pct,o.share.part);
+  let lines=list.map(a=>{const l=lineOf(a,me);return o.amounts&&o.amounts[a.id]!=null?{...l,amount:o.amounts[a.id]}:l}).concat(extra);if(o.share)lines=shareLines(lines,o.share.pct,o.share.part);
   const inv={id:uid(),num:`${n}/${date.slice(0,4)}`,...(o.payer?{payer:o.payer}:{}),...(o.share?{share:o.share}:{}),date,patientId:pat.id,studioId:list[0]?list[0].studioId:pat.studioId,lines,fromAddr:addrOf(me),toAddr:addrOf(pat),cassa:me.cassa,cassaNome:me.cassaNome,regime:me.regime,...calcInv(lines,me.cassa),paid:false,ts:pat.consensi.ts!=='opposizione'};
   list.forEach(a=>{a.invoiceId=inv.id;if(o.share)a.invoiceIds=[...new Set([...(a.invoiceIds||[]),inv.id])]});
   return inv;
@@ -2077,22 +2079,34 @@ function patientForm(p){
   const mf=$('#mform');cfShow(mf);loadComuni().then(()=>{if(mf.isConnected)cfShow(mf)});
 }
 function invForm(pid,io={}){
-  const asPf=io.mode==='pf';
-  const p=pat(pid);const as=DB.appts.filter(a=>a.patientId===pid&&billable(a)&&!a.invoiceId&&a.date<=T).sort((a,b)=>a.date.localeCompare(b.date));
-  const xrow=()=>`<div class="xrow"><input name="xd" list="xPrest" placeholder="Descrizione della prestazione" aria-label="Descrizione"><input name="xq" type="number" min="1" step="1" value="1" aria-label="Quantità" title="Quantità"><input name="xp" type="number" min="0" step="0.5" placeholder="€" aria-label="Importo unitario" title="Importo unitario"><button type="button" class="btn small ghost" data-x="del" aria-label="Rimuovi">×</button></div>`;
+  // io.editPf = pre-fattura da modificare · io.redo = fattura da rifare (con nota di credito)
+  const epf=io.editPf&&DB.prefatture.find(x=>x.id===io.editPf),einv=io.redo&&DB.invoices.find(x=>x.id===io.redo);
+  const asPf=io.mode==='pf'||!!epf;
+  const epart=einv&&einv.share&&einv.share.partnerId&&DB.invoices.find(x=>x.id===einv.share.partnerId&&!x.storno);
+  const eppart=epf&&pfPartner(epf);
+  const inEdit=new Set(epf?epf.apptIds:einv?DB.appts.filter(a=>a.invoiceId===einv.id||(a.invoiceIds||[]).includes(einv.id)).map(a=>a.id):[]);
+  const p=pat(pid);const as=DB.appts.filter(a=>a.patientId===pid&&billable(a)&&a.date<=T&&(!a.invoiceId||inEdit.has(a.id))).sort((a,b)=>a.date.localeCompare(b.date));
+  // importi già usati nel documento da correggere (per la spesa divisa: le due quote sommate)
+  const prevAmt={};if(epf)Object.entries(epf.snap||{}).forEach(([k,l])=>prevAmt[k]=l.amount);
+  if(einv)[einv,epart].filter(Boolean).forEach(v=>v.lines.forEach(l=>{if(l.apptId)prevAmt[l.apptId]=r2((prevAmt[l.apptId]||0)+l.amount)}));
+  const prevExtra=epf?(epf.extra||[]):einv?(()=>{const m=[];[einv,epart].filter(Boolean).forEach(v=>v.lines.filter(l=>!l.apptId).forEach((l,k)=>{const d=l.desc.replace(/ – quota \d+%$/,'');if(m[k])m[k].amount=r2(m[k].amount+l.amount);else m[k]={desc:d,amount:l.amount,qty:l.qty,unit:l.unit}}));return m.map(e=>e.qty>1?{...e,unit:r2(e.amount/e.qty)}:{...e,qty:1,unit:e.amount,desc:e.desc.replace(/ \(n\. \d+ × .*\)$/,'')})})():[];
+  const amtOf=a=>{const i=document.querySelector(`#sheet [name=amt][data-id="${a.id}"]`);const v=i?+String(i.value).replace(',','.'):NaN;return Number.isFinite(v)&&v>=0?r2(v):priceOf(a,DB.me)};
+  const lineFor=a=>({...lineOf(a,DB.me),amount:amtOf(a)});
+  const xrow=(e={})=>`<div class="xrow"><input name="xd" list="xPrest" placeholder="Descrizione della prestazione" aria-label="Descrizione" value="${esc(e.desc||'')}"><input name="xq" type="number" min="1" step="1" value="${e.qty||1}" aria-label="Quantità" title="Quantità"><input name="xp" type="number" min="0" step="0.5" placeholder="€" aria-label="Importo unitario" title="Importo unitario" value="${e.unit!=null?e.unit:''}"><button type="button" class="btn small ghost" data-x="del" aria-label="Rimuovi">×</button></div>`;
   const extras=()=>[...document.querySelectorAll('#xRows .xrow')].map(r=>{const d=r.querySelector('[name=xd]').value.trim(),q=Math.max(1,Math.round(+r.querySelector('[name=xq]').value||1)),u=+r.querySelector('[name=xp]').value||0;
     return {desc:q>1?`${d} (n. ${q} × ${euro(u)})`:d,amount:r2(q*u),qty:q,unit:u,ok:!!d&&u>0,empty:!d&&!u}});
   const recalc=()=>{const ids=[...document.querySelectorAll('[name=sel]:checked')].map(i=>i.value);
-    const lines=as.filter(a=>ids.includes(a.id)).map(a=>lineOf(a,DB.me)).concat(extras().filter(x=>x.ok));const c=calcInv(lines,DB.me.cassa);
+    const lines=as.filter(a=>ids.includes(a.id)).map(lineFor).concat(extras().filter(x=>x.ok));const c=calcInv(lines,DB.me.cassa);
     const sp=$('#iSplit');if(sp){const two=sp.value==='2';$('#iPctw').hidden=!two;$('#iP2w').hidden=!two;const info=$('#iSplitInfo');info.hidden=!two;
       if(two){const pc=Math.min(99,Math.max(1,Math.round(+$('#iPct').value||50)));const c1=calcInv(shareLines(lines,pc,1),DB.me.cassa),c2=calcInv(shareLines(lines,100-pc,2),DB.me.cassa);
         const n1=(payerByKey(p,$('#iP1').value)||{}).nome,n2=(payerByKey(p,$('#iP2').value)||{}).nome;
         info.innerHTML=`Verranno creati <b>due documenti</b>: ${esc(n1||'')} ${pc}% = <b>${euro(c1.tot)}</b> · ${esc(n2||'')} ${100-pc}% = <b>${euro(c2.tot)}</b>${c1.bollo||c2.bollo?' (il bollo si calcola su ciascuno)':''}. Entrambi intestati a ${esc(full(p))}, con l’indicazione di chi paga e della quota.`}}
     $('#iCalc').innerHTML=`<tr><td>Compenso${lines.length?` · ${lines.length} ${lines.length>1?'prestazioni':'prestazione'}`:''}</td><td class="r num">${euro(c.imp)}</td></tr><tr><td>${esc(DB.me.cassaNome)}</td><td class="r num">${euro(c.contr)}</td></tr><tr><td>Marca da bollo${c.bollo?'':' (non dovuta fino a € 77,47)'}</td><td class="r num">${euro(c.bollo)}</td></tr><tr class="tot"><td>Totale</td><td class="r num">${euro(c.tot)}</td></tr>`};
-  modal(`${asPf?'Nuova pre-fattura':'Nuova fattura'} · ${esc(full(p))}`,`${asPf?'<p class="callout" style="margin:0">La <b>pre-fattura</b> è un avviso di pagamento <b>senza numero e senza valore fiscale</b>. La mandi al paziente; quando paga, la trasformi in fattura con un clic.</p>':''}<div class="eyebrow">Sedute da fatturare</div>
-    <div>${as.map(a=>`<label class="check"><input type="checkbox" name="sel" value="${a.id}" ${pfOf(a)&&!(io.pf&&a.pfId===io.pf)?'':'checked'}><span class="grow">${esc(lineOf(a,DB.me).desc)}<br><span class="muted small">${esc(studio(a.studioId).nome)}${pfOf(a)?` · <b>nella pre-fattura del ${fmtD(pfOf(a).date)}</b>`:''}</span></span><span class="num">${euro(priceOf(a,DB.me))}</span></label>`).join('')||'<p class="muted small" style="margin:4px 0">Nessuna seduta svolta da fatturare.</p>'}</div>
+  modal(`${epf?'Modifica la pre-fattura':einv?`Rifai la fattura ${esc(einv.num)}`:asPf?'Nuova pre-fattura':'Nuova fattura'} · ${esc(full(p))}`,`${einv?`<p class="callout" style="margin:0">Correggi sedute, importi o chi paga. Salvando, la fattura n. ${esc(einv.num)}${epart?` e l’altra quota (n. ${esc(epart.num)})`:''} ${epart?'vengono annullate':'viene annullata'} con una <b>nota di credito</b> e si emette la fattura corretta con un nuovo numero.</p>
+      <label class="fl">Motivo della correzione<select name="reason">${['Errore negli importi','Prestazioni sbagliate','Intestatario sbagliato','Altro'].map(m=>opt(m,m,'Errore negli importi')).join('')}</select></label>`:''}${epf?'<p class="callout" style="margin:0">La pre-fattura non ha valore fiscale: puoi cambiarla liberamente. Dopo averla salvata, <b>inviala di nuovo</b> al paziente.</p>':''}${!epf&&!einv&&asPf?'<p class="callout" style="margin:0">La <b>pre-fattura</b> è un avviso di pagamento <b>senza numero e senza valore fiscale</b>. La mandi al paziente; quando paga, la trasformi in fattura con un clic.</p>':''}<div class="eyebrow">Sedute da fatturare</div>
+    <div>${as.map(a=>`<label class="check"><input type="checkbox" name="sel" value="${a.id}" ${(epf||einv)?(inEdit.has(a.id)?'checked':''):pfOf(a)?'':'checked'}><span class="grow">${esc(lineOf(a,DB.me).desc)}<br><span class="muted small">${esc(studio(a.studioId).nome)}${pfOf(a)&&!(epf&&inEdit.has(a.id))?` · <b>nella pre-fattura del ${fmtD(pfOf(a).date)}</b>`:''}</span></span><input class="amt" type="number" name="amt" data-id="${a.id}" min="0" step="0.5" value="${prevAmt[a.id]!=null?prevAmt[a.id]:priceOf(a,DB.me)}" aria-label="Importo" title="Importo: puoi correggerlo"></label>`).join('')||'<p class="muted small" style="margin:4px 0">Nessuna seduta svolta da fatturare.</p>'}</div>
     <div class="eyebrow">Altre prestazioni</div>
-    <div id="xRows" class="xrows">${as.length?'':xrow()}</div>
+    <div id="xRows" class="xrows">${prevExtra.length?prevExtra.map(xrow).join(''):as.length?'':xrow()}</div>
     <datalist id="xPrest">${EXTRA_PREST.concat(P_().tipi.filter(t=>t!=='Seduta')).map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
     <div><button type="button" class="btn small" data-x="add">+ Aggiungi prestazione</button> <span class="muted small">Es. relazione clinica, certificato, test · quantità e importo unitario</span></div>
     ${(()=>{const ps=payersOf(p);if(ps.length<2&&ageOf(p.nascita)>=18)return'';const o=k=>ps.map(x=>opt(x.key,`${x.nome} (${x.rel})`,k)).join('');
@@ -2103,28 +2117,38 @@ function invForm(pid,io={}){
         <label id="iP2w" class="span2" hidden>Seconda persona<select name="pay2" id="iP2">${o((ps[1]||ps[0]).key)}</select></label>
         <p class="span2 muted small" id="iSplitInfo" style="margin:0" hidden></p></div>`})()}
     <div class="inv" style="padding:12px 16px"><table><tbody id="iCalc"></tbody></table></div>
-    ${asPf?'':`<label class="fl">Data fattura<input type="date" name="date" id="iDate" value="${T}" max="${T}"></label>`}
+    ${asPf?'':`<label class="fl">Data ${einv?'della nuova fattura':'fattura'}<input type="date" name="date" id="iDate" value="${T}" max="${T}"></label>`}
     ${addrOf(p)?'':'<p class="muted small" style="margin:0">Nella scheda del paziente manca l’indirizzo: puoi aggiungerlo prima di emettere la fattura.</p>'}
     <p class="muted" style="margin:0;font-size:.85rem">${p.consensi.ts==='opposizione'?'Il paziente si è opposto: la spesa non sarà inviata al Sistema TS.':'La spesa verrà inclusa nel prossimo invio al Sistema Tessera Sanitaria.'}</p>`,
-    asPf?`<button type="button" class="btn" data-act="close">Annulla</button><button type="button" class="btn" data-act="newInv" data-p="${p.id}">Fattura subito</button><button class="btn primary">Salva la pre-fattura</button>`
+    epf?`<button type="button" class="btn" data-act="pf" data-id="${epf.id}">Indietro</button><button class="btn primary">Salva le modifiche</button>`
+    :einv?`<button type="button" class="btn" data-act="invFix" data-id="${einv.id}">Indietro</button><button class="btn primary">Annulla la vecchia ed emetti la nuova</button>`
+    :asPf?`<button type="button" class="btn" data-act="close">Annulla</button><button type="button" class="btn" data-act="newInv" data-p="${p.id}">Fattura subito</button><button class="btn primary">Salva la pre-fattura</button>`
         :`<button type="button" class="btn" data-act="close">Annulla</button><button type="button" class="btn" data-act="newInv" data-p="${p.id}" data-v="pf">Fai prima una pre-fattura</button><button class="btn primary">Emetti fattura</button>`,
     f=>{const ids=[...document.querySelectorAll('[name=sel]:checked')].map(i=>i.value);const xs=extras().filter(x=>!x.empty);
       if(xs.some(x=>!x.ok)){toast('Completa descrizione e importo delle altre prestazioni, o rimuovi le righe vuote');return false}
       if(!ids.length&&!xs.length){toast('Seleziona almeno una seduta o aggiungi una prestazione');return false}
       const pay=payChoice(p,f);if(pay&&pay.error){toast(pay.error);return false}
+      const amounts=Object.fromEntries(as.filter(a=>ids.includes(a.id)).map(a=>[a.id,amtOf(a)]));
       if(asPf){const sel=as.filter(a=>ids.includes(a.id));const extra=xs.map(({desc,amount,qty,unit})=>({desc,amount,qty,unit}));
-        const made=pfCreate(p,sel,extra,pay);setTimeout(()=>pfDetail(made[0].id,true),0);toast(made.length>1?'Due pre-fatture salvate, una per ciascuna persona: ora inviale':'Pre-fattura salvata: ora inviala al paziente');return}
+        if(epf){[epf,eppart].filter(Boolean).forEach(z=>{z.status='sostituita';z.closed=T;DB.appts.forEach(a=>{if(a.pfId===z.id||(z.group&&a.pfId===z.group))delete a.pfId})})}
+        const made=pfCreate(p,sel,extra,pay,amounts);if(epf)made.forEach(m=>m.replaces=epf.date);setTimeout(()=>pfDetail(made[0].id,true),0);toast(made.length>1?'Due pre-fatture salvate, una per ciascuna persona: ora inviale':'Pre-fattura salvata: ora inviala al paziente');return}
       const dt=f.date||T;if(dt>T){toast('La data della fattura non può essere futura');return false}
       const last=DB.invoices.filter(i=>i.date.slice(0,4)===dt.slice(0,4)).sort((a,b)=>b.date.localeCompare(a.date))[0];
       if(last&&dt<last.date){toast(`La data non può essere precedente all’ultima fattura del ${dt.slice(0,4)} (n. ${last.num} del ${fmtD(last.date)}): la numerazione deve seguire le date`);return false}
+      let carry=null;if(einv){carry={paid:einv.paid,paidDate:einv.paidDate,trac:einv.trac};stornoInvoice(einv,{date:T,reason:f.reason||'Correzione',rebill:true})}
       const selA=as.filter(a=>ids.includes(a.id)),ex=xs.map(({desc,amount,qty,unit})=>({desc,amount,qty,unit}));let inv;
-      if(pay&&pay.split){const i1=makeInvoice(DB,p,selA,f.date||T,ex,{payer:pay.p1,share:{pct:pay.pct,part:1,other:pay.p2.nome}});DB.invoices.push(i1);
-        const i2=makeInvoice(DB,p,selA,f.date||T,ex.map(e=>({...e})),{payer:pay.p2,share:{pct:100-pay.pct,part:2,other:pay.p1.nome}});DB.invoices.push(i2);
+      if(pay&&pay.split){const i1=makeInvoice(DB,p,selA,f.date||T,ex,{amounts,payer:pay.p1,share:{pct:pay.pct,part:1,other:pay.p2.nome}});DB.invoices.push(i1);
+        const i2=makeInvoice(DB,p,selA,f.date||T,ex.map(e=>({...e})),{amounts,payer:pay.p2,share:{pct:100-pay.pct,part:2,other:pay.p1.nome}});DB.invoices.push(i2);
+        if(carry&&carry.paid)[i1,i2].forEach(v=>Object.assign(v,carry));
         i1.share.partnerId=i2.id;i2.share.partnerId=i1.id;i1.share.partnerNum=i2.num;i2.share.partnerNum=i1.num;pfAfterInvoice(i1);inv=i1;toast(`Fatture ${i1.num} e ${i2.num} emesse (${pay.pct}% e ${100-pay.pct}%)`)}
-      else{inv=makeInvoice(DB,p,selA,f.date||T,ex,pay&&pay.p1?{payer:pay.p1}:{});DB.invoices.push(inv);pfAfterInvoice(inv);toast(`Fattura ${inv.num} emessa`)}setTimeout(()=>invDetail(inv.id),0)});
+      else{inv=makeInvoice(DB,p,selA,f.date||T,ex,{amounts,...(pay&&pay.p1?{payer:pay.p1}:{})});DB.invoices.push(inv);if(carry&&carry.paid)Object.assign(inv,carry);pfAfterInvoice(inv);toast(einv?`Fattura ${einv.num} annullata con nota di credito · emessa la ${inv.num}`:`Fattura ${inv.num} emessa`)}setTimeout(()=>invDetail(inv.id),0)});
+  {const src=epf||einv;if(src&&src.payer&&$('#iP1')){const ps=payersOf(p);const k=q=>(ps.find(x=>x.nome===q.nome)||{}).key;
+    if(src.share){$('#iSplit').value='2';const first=src.share.part===1?src:(epf?eppart:epart)||src;const second=first===src?(epf?eppart:epart):src;
+      if(first&&first.payer&&k(first.payer))$('#iP1').value=k(first.payer);if(second&&second.payer&&k(second.payer))$('#iP2').value=k(second.payer);$('#iPct').value=first.share?first.share.pct:50}
+    else if(k(src.payer))$('#iP1').value=k(src.payer)}}
   const sh=$('#mform'); // il form viene ricreato a ogni apertura: niente ascoltatori duplicati
   sh.addEventListener('change',e=>{if(['sel','split','pay1','pay2'].includes(e.target.name))recalc()});
-  sh.addEventListener('input',e=>{if(e.target.name==='pct')recalc()});
+  sh.addEventListener('input',e=>{if(e.target.name==='pct'||e.target.name==='amt')recalc()});
   sh.addEventListener('input',e=>{if(['xd','xq','xp'].includes(e.target.name))recalc()});
   sh.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;
     if(b.dataset.x==='add'){$('#xRows').insertAdjacentHTML('beforeend',xrow());$('#xRows .xrow:last-child [name=xd]').focus()}
@@ -2171,12 +2195,12 @@ const shareTxt=i=>i.share?`Spesa ripartita: quota del ${i.share.pct}% a carico d
 /* ---------- Pre-fatture ----------
    Avviso di pagamento senza numero e senza valore fiscale: si salva, si invia (PDF o Telegram) e, a pagamento ricevuto,
    diventa la fattura vera con gli stessi importi. Le sedute incluse restano "da fatturare" finché non arriva la fattura. */
-function pfCreate(p,sel,extra,pay){
+function pfCreate(p,sel,extra,pay,amounts){
   DB.prefatture=DB.prefatture||[];
   // una seduta sta in una sola pre-fattura aperta: se era in un'altra, passa a questa
   sel.forEach(a=>{const old=pfOf(a);if(old){old.apptIds=old.apptIds.filter(id=>id!==a.id);pfRecalc(old)}});
   const ms=[...new Set(sel.map(a=>a.date.slice(0,7)))].map(ym=>MESI[+ym.slice(5)-1]+' '+ym.slice(0,4));
-  const base={date:T,patientId:p.id,studioId:sel[0]?sel[0].studioId:p.studioId,apptIds:sel.map(a=>a.id),snap:Object.fromEntries(sel.map(a=>[a.id,lineOf(a,DB.me)])),extra,
+  const base={date:T,patientId:p.id,studioId:sel[0]?sel[0].studioId:p.studioId,apptIds:sel.map(a=>a.id),snap:Object.fromEntries(sel.map(a=>{const l=lineOf(a,DB.me);return [a.id,amounts&&amounts[a.id]!=null?{...l,amount:amounts[a.id]}:l]})),extra,
     causale:`Prestazioni${ms.length?' di '+ms.join(', '):''} – ${full(p)}`,sent:[],status:'aperta'};
   if(pay&&pay.split){const g=uid();const x1={...base,id:uid(),group:g,payer:pay.p1,share:{pct:pay.pct,part:1,other:pay.p2.nome}},x2={...base,id:uid(),group:g,extra:extra.map(e=>({...e})),apptIds:[...base.apptIds],sent:[],payer:pay.p2,share:{pct:100-pay.pct,part:2,other:pay.p1.nome}};
     sel.forEach(a=>a.pfId=g);[x1,x2].forEach(x=>{pfRecalc(x);DB.prefatture.push(x)});return [x1,x2]}
@@ -2197,7 +2221,7 @@ function pfBody(x){const p=pat(x.patientId),{lines}=pfLines(x);return {patientId
 function pfDetail(id,fresh){
   const x=(DB.prefatture||[]).find(y=>y.id===id);if(!x)return;const p=pat(x.patientId);const {lines,lost}=pfLines(x);const c=calcInv(lines,DB.me.cassa);
   const inv=x.invoiceId&&DB.invoices.find(i=>i.id===x.invoiceId);
-  modal(`Pre-fattura · ${esc(full(p))}`,`${x.status!=='aperta'?`<p class="callout" style="margin:0">${x.status==='fatturata'?`Pagata e trasformata nella fattura ${inv?`<a href="#" data-act="inv" data-id="${inv.id}">n. ${esc(inv.num)}</a>`:''}`:'Pre-fattura annullata'}${x.closed?' il '+fmtD(x.closed):''}.</p>`:''}
+  modal(`Pre-fattura · ${esc(full(p))}`,`${x.replaces&&x.status==='aperta'?`<p class="callout" style="margin:0">Modificata: sostituisce la pre-fattura del ${fmtD(x.replaces)}. ${(x.sent||[]).length?'':'<b>Inviala di nuovo</b> al paziente.'}</p>`:''}${x.status!=='aperta'?`<p class="callout" style="margin:0">${x.status==='fatturata'?`Pagata e trasformata nella fattura ${inv?`<a href="#" data-act="inv" data-id="${inv.id}">n. ${esc(inv.num)}</a>`:''}`:x.status==='sostituita'?'Sostituita da una versione corretta':'Pre-fattura annullata'}${x.closed?' il '+fmtD(x.closed):''}.</p>`:''}
     ${lost&&x.status==='aperta'?`<p class="callout warn" style="margin:0">${lost===1?'Una seduta non è più':lost+' sedute non sono più'} da fatturare (disdetta, eliminata o già fatturata): il totale è stato aggiornato.</p>`:''}
     ${x.share?`<p class="muted small" style="margin:0">Spesa divisa: questa è la quota di <b>${esc(x.payer.nome)}</b> (${x.share.pct}%). ${(()=>{const y=pfPartner(x);return y?`L’altra quota (${esc(y.payer.nome)}, ${y.share.pct}%) è <a href="#" data-act="pf" data-id="${y.id}">qui</a>${y.status!=='aperta'?' · '+(y.status==='fatturata'?'già pagata':'annullata'):''}.`:''})()}</p>`:''}
     <div class="inv"><div class="top"><div><div class="eyebrow">Pre-fattura · senza valore fiscale</div><b>${esc(full(p))}</b>${x.payer?`<br><span class="muted small">${esc(payerTxt(x))}</span>`:''}</div><div style="text-align:right"><span class="muted">del ${fmtD(x.date)}</span></div></div>
@@ -2206,7 +2230,7 @@ function pfDetail(id,fresh){
       <tr class="tot"><td>Totale da pagare</td><td class="r num">${euro(c.tot)}</td></tr></tbody></table>
     ${DB.me.iban?`<p class="muted small" style="margin:0">Bonifico a ${esc(DB.me.ibanNome||[DB.me.nome,DB.me.cognome].filter(Boolean).join(' '))} · IBAN <span class="mono">${esc(DB.me.iban.replace(/(.{4})/g,'$1 ').trim())}</span> · causale «${esc(x.causale)}»</p>`:'<p class="muted small" style="margin:0">Aggiungi l’IBAN in Profilo → Dati professionali: comparirà nella pre-fattura.</p>'}</div>
     ${(x.sent||[]).length?`<p class="muted small" style="margin:0">Inviata: ${x.sent.map(z=>`${z.via==='telegram'?'su Telegram':z.via==='email'?'per email':'in PDF'} il ${fmtD(z.date)}`).join(' · ')}</p>`:fresh?'<p class="muted small" style="margin:0">Non ancora inviata: scaricala in PDF o mandala su Telegram.</p>':''}`,
-    x.status==='aperta'?`<button type="button" class="btn danger" data-act="pfCancel" data-id="${x.id}">Annulla</button><button type="button" class="btn" data-act="pfPdf" data-id="${x.id}">Scarica PDF</button><button type="button" class="btn" data-act="pfMail" data-id="${x.id}">Invia per email</button><button type="button" class="btn" data-act="pfTg" data-id="${x.id}">Invia su Telegram</button><button type="button" class="btn primary" data-act="pfPay" data-id="${x.id}">Pagata: emetti fattura</button>`
+    x.status==='aperta'?`<button type="button" class="btn danger" data-act="pfCancel" data-id="${x.id}">Annulla</button><button type="button" class="btn" data-act="pfEdit" data-id="${x.id}">Modifica</button><button type="button" class="btn" data-act="pfPdf" data-id="${x.id}">Scarica PDF</button><button type="button" class="btn" data-act="pfMail" data-id="${x.id}">Invia per email</button><button type="button" class="btn" data-act="pfTg" data-id="${x.id}">Invia su Telegram</button><button type="button" class="btn primary" data-act="pfPay" data-id="${x.id}">Pagata: emetti fattura</button>`
       :`<button type="button" class="btn" data-act="pfPdf" data-id="${x.id}">Scarica PDF</button><button type="button" class="btn primary" data-act="close">Chiudi</button>`);
 }
 async function pfPdf(id,mode){const x=DB.prefatture.find(y=>y.id===id),p=pat(x.patientId);if(dirty||saving){clearTimeout(saveTimer);await flush()}
@@ -2274,10 +2298,11 @@ function pfPayForm(id){
    oppure annullarla con una nota di credito e, se serve, emetterne una nuova. */
 function invFix(id){
   const i=DB.invoices.find(x=>x.id===id);if(!i||i.storno)return;
-  modal(`Correggi la fattura ${esc(i.num)}`,`<p style="margin:0">Una fattura emessa non si cancella: si corregge in uno di questi due modi.</p>
+  modal(`Correggi la fattura ${esc(i.num)}`,`<p style="margin:0">Una fattura emessa non si cancella: scegli come correggerla.</p>
     <div class="fixopts">
       <button type="button" class="fixopt" data-act="invEdit" data-id="${i.id}"><b>Correggi i dati</b><span class="muted small">Errori di battitura nelle descrizioni o nell’indirizzo del paziente. Numero, data e importi non cambiano. Da usare prima di consegnare la fattura.</span></button>
-      <button type="button" class="fixopt" data-act="invStorno" data-id="${i.id}"><b>Annulla con nota di credito</b><span class="muted small">Importi o prestazioni sbagliati, paziente sbagliato, fattura già consegnata. Si emette una nota di credito che annulla la fattura; poi puoi emetterne una nuova.</span></button>
+      <button type="button" class="fixopt" data-act="invRedo" data-id="${i.id}"><b>Modifica importi o prestazioni</b><span class="muted small">Importi, sedute o chi paga sbagliati, anche se la fattura è già stata consegnata. Correggi nel modulo: la vecchia viene annullata con una nota di credito e si emette subito quella giusta.</span></button>
+      <button type="button" class="fixopt" data-act="invStorno" data-id="${i.id}"><b>Annulla soltanto</b><span class="muted small">La fattura non andava fatta. Si emette la nota di credito; le sedute tornano da fatturare oppure le segni come non da fatturare.</span></button>
     </div>`,`<button type="button" class="btn" data-act="inv" data-id="${i.id}">Indietro</button>`);
 }
 function invEditForm(id){
@@ -2307,16 +2332,22 @@ function invStornoForm(id){
     ${partner?`<p class="callout" style="margin:0">È una spesa divisa: viene annullata <b>anche l’altra quota</b> (fattura n. ${esc(partner.num)}, ${esc(partner.payer?partner.payer.nome:'')}) con una seconda nota di credito, così puoi rifare le fatture da capo.</p>`:''}`,
     `<button type="button" class="btn" data-act="invFix" data-id="${i.id}">Indietro</button><button class="btn primary" style="background:var(--bad);border-color:var(--bad)">Emetti la nota di credito</button>`,
     f=>{const date=f.date||T;if(date<i.date||date>T){toast('La data deve essere tra quella della fattura e oggi');return false}
-      DB.credits=DB.credits||[];
-      const mk=v=>{const n=DB.credits.filter(c=>c.date.slice(0,4)===date.slice(0,4)).length+1;
-        const c={id:uid(),num:`NC ${n}/${date.slice(0,4)}`,date,invoiceId:v.id,refNum:v.num,refDate:v.date,patientId:v.patientId,studioId:v.studioId,reason:f.reason||'',
-          lines:v.lines.map(l=>({...l})),imp:v.imp,contr:v.contr,bollo:v.bollo,tot:v.tot,cassa:v.cassa,cassaNome:v.cassaNome,regime:v.regime,fromAddr:v.fromAddr,toAddr:v.toAddr,ts:v.ts,...(v.payer?{payer:v.payer}:{})};
-        DB.credits.push(c);v.storno={ncId:c.id,date};return c};
-      const c=mk(i);if(partner)mk(partner);
-      DB.appts.forEach(a=>{if(a.invoiceIds&&(a.invoiceIds.includes(i.id)||(partner&&a.invoiceIds.includes(partner.id))))delete a.invoiceIds});
-      (DB.prefatture||[]).forEach(z=>{if(z.status==='aperta'&&z.group&&linked.some(a=>a.pfId===z.group)){z.status='annullata';z.closed=T}});
-      linked.forEach(a=>{a.invoiceId=null;delete a.pfId;if(!f.rebill&&linked.length)a.noBill='Fattura annullata con nota di credito'});
+      const c=stornoInvoice(i,{date,reason:f.reason||'',rebill:!!f.rebill||!linked.length});
       setTimeout(()=>creditDetail(c.id,true),0);toast(partner?'Note di credito emesse per entrambe le quote':`Nota di credito ${c.num} emessa`)});
+}
+// annulla una fattura (e l'altra quota, se divisa) con note di credito; le sedute tornano da fatturare o diventano non fatturabili
+function stornoInvoice(i,{date,reason,rebill}){
+  const partner=i.share&&i.share.partnerId&&DB.invoices.find(x=>x.id===i.share.partnerId&&!x.storno);
+  const linked=DB.appts.filter(a=>a.invoiceId===i.id||(a.invoiceIds||[]).includes(i.id)||(partner&&(a.invoiceId===partner.id||(a.invoiceIds||[]).includes(partner.id))));
+  DB.credits=DB.credits||[];
+  const mk=v=>{const n=DB.credits.filter(c=>c.date.slice(0,4)===date.slice(0,4)).length+1;
+    const c={id:uid(),num:`NC ${n}/${date.slice(0,4)}`,date,invoiceId:v.id,refNum:v.num,refDate:v.date,patientId:v.patientId,studioId:v.studioId,reason:reason||'',
+      lines:v.lines.map(l=>({...l})),imp:v.imp,contr:v.contr,bollo:v.bollo,tot:v.tot,cassa:v.cassa,cassaNome:v.cassaNome,regime:v.regime,fromAddr:v.fromAddr,toAddr:v.toAddr,ts:v.ts,...(v.payer?{payer:v.payer}:{})};
+    DB.credits.push(c);v.storno={ncId:c.id,date};return c};
+  const c=mk(i);if(partner)mk(partner);
+  (DB.prefatture||[]).forEach(z=>{if(z.status==='aperta'&&z.group&&linked.some(a=>a.pfId===z.group)){z.status='annullata';z.closed=T}});
+  linked.forEach(a=>{a.invoiceId=null;delete a.invoiceIds;delete a.pfId;if(!rebill)a.noBill='Fattura annullata con nota di credito'});
+  return c;
 }
 function creditDetail(id,fresh){
   const c=(DB.credits||[]).find(x=>x.id===id),p=pat(c.patientId);
@@ -2501,6 +2532,8 @@ document.addEventListener('click',e=>{
     case 'invFix':invFix(id);break;
     case 'invEdit':invEditForm(id);break;
     case 'invStorno':invStornoForm(id);break;
+    case 'invRedo':{const i=DB.invoices.find(x=>x.id===id);if(i)invForm(i.patientId,{redo:i.id});break}
+    case 'pfEdit':{const x=DB.prefatture.find(y=>y.id===id);if(x)invForm(x.patientId,{editPf:x.id});break}
     case 'pdfDown':invoicePdf(id,'down');break;
     case 'pdfMail':invoicePdf(id,'email');break;
     case 'bkRestore':backupRestoreForm();break;

@@ -737,7 +737,7 @@ const hhmm=m=>`${pad(Math.floor(m/60))}:${pad(m%60)}`;
 const ageOf=s=>{if(!s)return null;const b=parse(s);let a=TODAY.getFullYear()-b.getFullYear();const m=TODAY.getMonth()-b.getMonth();if(m<0||(m===0&&TODAY.getDate()<b.getDate()))a--;return a};
 const uid=()=>Math.random().toString(36).slice(2,9);
 const initials=p=>((p.nome||'?')[0]+(p.cognome||'?')[0]).toUpperCase();
-const full=p=>`${p.nome} ${p.cognome}`;
+const full=p=>p?`${p.nome} ${p.cognome}`:'(paziente non trovato)';
 const addrOf=x=>{if(!x)return '';const c=[x.cap,x.citta].filter(Boolean).join(' ')+(x.prov?` (${x.prov})`:'');return [x.ind,c.trim()].filter(Boolean).join(', ')};
 const addrFields=(pre,x,lbl)=>`<label class="span2">${lbl}<input name="ind" id="${pre}-ind" value="${esc(x.ind||'')}" placeholder="Via e numero civico" autocomplete="street-address"></label>
     <label>Comune<input name="citta" id="${pre}-citta" value="${esc(x.citta||'')}" list="dlComuni" autocomplete="off" placeholder="Inizia a scrivere…"></label>
@@ -769,10 +769,14 @@ const isEmail=u=>u.length<=254&&/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(u);
 const cap=s=>s.replace(/^./,c=>c.toUpperCase());
 
 /* ---------- professione ---------- */
+// ENPAP: contributo integrativo al 2% fino al 31/12/2026, al 4% per le fatture emesse dal 1° gennaio 2027 (riforma approvata a novembre 2026)
+const ENPAP_4_DAL='2027-01-01';
+const isEnpap=me=>/ENPAP/i.test((me&&me.cassaNome)||'');
+function cassaAt(me,date){if(!isEnpap(me))return {cassa:+me.cassa||0,cassaNome:me.cassaNome};const c=(date||T)>=ENPAP_4_DAL?4:2;return {cassa:c,cassaNome:`Contributo integrativo ENPAP ${c}%`}}
 const PROF={
-  psicologia:{label:'Psicologo/a',cassa:2,cassaNome:'Contributo integrativo ENPAP 2%',prest:'Colloquio psicologico',tariffa:60,tariffaVal:80,dur:50,
+  psicologia:{label:'Psicologo/a',cassa:T>=ENPAP_4_DAL?4:2,cassaNome:`Contributo integrativo ENPAP ${T>=ENPAP_4_DAL?4:2}%`,prest:'Colloquio psicologico',tariffa:60,tariffaVal:80,dur:50,
     tipi:['Seduta','Primo colloquio','Valutazione','Colloquio genitori','Restituzione']},
-  psicoterapia:{label:'Psicoterapeuta',cassa:2,cassaNome:'Contributo integrativo ENPAP 2%',prest:'Seduta di psicoterapia',tariffa:70,tariffaVal:90,dur:50,
+  psicoterapia:{label:'Psicoterapeuta',cassa:T>=ENPAP_4_DAL?4:2,cassaNome:`Contributo integrativo ENPAP ${T>=ENPAP_4_DAL?4:2}%`,prest:'Seduta di psicoterapia',tariffa:70,tariffaVal:90,dur:50,
     tipi:['Seduta','Primo colloquio','Seduta di coppia','Seduta familiare','Valutazione','Colloquio genitori']},
   logopedia:{label:'Logopedista',cassa:4,cassaNome:'Rivalsa INPS 4%',prest:'Trattamento logopedico',tariffa:45,tariffaVal:70,dur:45,
     tipi:['Seduta','Valutazione','Colloquio genitori','Incontro con la scuola']},
@@ -788,7 +792,7 @@ function seed(prof,st){const L=prof==='logopedia',N=prof==='neuropsicomotricita'
   let r=11;const rnd=()=>(r=(r*9301+49297)%233280)/233280;
   const me=L?{titolo:'Dott.ssa',nome:'Sara',cognome:'Ricci',professione:'logopedia',qualifica:'Logopedista',albo:'Ordine TSRM-PSTRP di Roma n. 4417',piva:'15230980583',regime:'forfettario',
     cassa:4,cassaNome:'Contributo integrativo 4%',prest:'Trattamento logopedico',tariffa:45,tariffaVal:70}:{titolo:'Dott.ssa',nome:'Giulia',cognome:'Ferri',professione:PT?'psicoterapia':'psicologia',qualifica:PT?'Psicoterapeuta a orientamento cognitivo-comportamentale':'Psicologa psicoterapeuta',albo:'Ordine degli Psicologi del Lazio n. 18342',piva:'14820390581',regime:'forfettario',
-    cassa:2,cassaNome:'Contributo integrativo ENPAP 2%',prest:'Seduta di psicoterapia',tariffa:70,tariffaVal:90};
+    cassa:T>=ENPAP_4_DAL?4:2,cassaNome:`Contributo integrativo ENPAP ${T>=ENPAP_4_DAL?4:2}%`,prest:'Seduta di psicoterapia',tariffa:70,tariffaVal:90};
   const studi=[
     {id:'s1',nome:'Re di Roma',indirizzo:'Zona Re di Roma, Roma',nota:'Studio privato condiviso con una collega',costo:{tipo:'mese',valore:400},col:'--c1',orari:{0:['14:00','20:00'],2:['09:00','13:00'],3:['14:00','20:00']},attivo:true},
     {id:'s2',nome:'Ladispoli',indirizzo:'Centro, Ladispoli (RM)',nota:'Poliambulatorio: trattiene una percentuale',costo:{tipo:'percentuale',valore:30},col:'--c3',orari:{1:['15:00','20:00'],4:['14:30','19:00']},attivo:true},
@@ -953,8 +957,8 @@ function shareLines(lines,pct,part){return lines.map(l=>{const a1=r2(l.amount*pc
   return {...l,amount:part===1?a1:r2(l.amount-r2(l.amount*(100-pct)/100)),desc:`${l.desc} – quota ${pct}%`}})}
 function makeInvoice(db,pat,list,date,extra=[],o={}){
   const me=db.me;const n=db.invoices.filter(i=>i.date.slice(0,4)===date.slice(0,4)).length+1;
-  let lines=list.map(a=>{const l=lineOf(a,me);return o.amounts&&o.amounts[a.id]!=null?{...l,amount:o.amounts[a.id]}:l}).concat(extra);if(o.share)lines=shareLines(lines,o.share.pct,o.share.part);
-  const inv={id:uid(),num:`${n}/${date.slice(0,4)}`,...(o.payer?{payer:o.payer}:{}),...(o.share?{share:o.share}:{}),date,patientId:pat.id,studioId:list[0]?list[0].studioId:pat.studioId,lines,fromAddr:addrOf(me),toAddr:addrOf(pat),cassa:me.cassa,cassaNome:me.cassaNome,regime:me.regime,...calcInv(lines,me.cassa),paid:false,ts:pat.consensi.ts!=='opposizione'};
+  const ck=cassaAt(me,date);let lines=list.map(a=>{const l=lineOf(a,me);return o.amounts&&o.amounts[a.id]!=null?{...l,amount:o.amounts[a.id]}:l}).concat(extra);if(o.share)lines=shareLines(lines,o.share.pct,o.share.part);
+  const inv={id:uid(),num:`${n}/${date.slice(0,4)}`,...(o.payer?{payer:o.payer}:{}),...(o.share?{share:o.share}:{}),date,patientId:pat.id,studioId:list[0]?list[0].studioId:pat.studioId,lines,fromAddr:addrOf(me),toAddr:addrOf(pat),cassa:ck.cassa,cassaNome:ck.cassaNome,regime:me.regime,...calcInv(lines,ck.cassa),paid:false,ts:pat.consensi.ts!=='opposizione'};
   list.forEach(a=>{a.invoiceId=inv.id;if(o.share)a.invoiceIds=[...new Set([...(a.invoiceIds||[]),inv.id])]});
   return inv;
 }
@@ -970,7 +974,7 @@ async function api(url,opts={}){
   if(!r.ok){const e=new Error(j.error||`Errore ${r.status}`);e.status=r.status;e.body=j;throw e}
   return j;
 }
-async function loadData(){const r=await api('/api/data');DB=r.data;if(DB&&!Array.isArray(DB.pers))DB.pers=[];VER=r.version;USERNAME=r.username;HAS_REC=!!r.hasRecovery;LAST_BACKUP=r.lastBackup||null}
+async function loadData(){const r=await api('/api/data');DB=r.data;if(DB&&!Array.isArray(DB.pers))DB.pers=[];if(DB&&DB.me&&isEnpap(DB.me)&&T>=ENPAP_4_DAL&&+DB.me.cassa!==4){Object.assign(DB.me,cassaAt(DB.me,T));setTimeout(()=>{save();toast('Dal 1° gennaio 2027 il contributo integrativo ENPAP è al 4%: profilo aggiornato')},1500)}VER=r.version;USERNAME=r.username;HAS_REC=!!r.hasRecovery;LAST_BACKUP=r.lastBackup||null}
 const setSync=(t,cls='')=>{const el=$('#sync');if(el){el.textContent=t;el.className='sync '+cls}};
 let dirty=false,saving=false,saveTimer=null;
 function save(){dirty=true;setSync('Salvataggio…','busy');clearTimeout(saveTimer);saveTimer=setTimeout(flush,500)}
@@ -1264,7 +1268,7 @@ function vBilling(){
   ${pfs.length?`<section class="panel"><header><h2>Pre-fatture in attesa di pagamento</h2><span class="muted" style="font-size:.85rem">${pfs.length} ${pfs.length===1?'pre-fattura':'pre-fatture'} · totale ${euro(pfs.reduce((t,x)=>t+x.tot,0))}</span></header><ul class="list">
     ${pfs.map(x=>{const g=Math.round((TODAY-parse(x.date))/864e5),last=(x.sent||[]).slice(-1)[0];return `<li style="${sCol(x.studioId)}"><span class="dot"></span><div class="grow"><a href="#" data-act="pf" data-id="${x.id}"><b>${esc(full(pat(x.patientId)))}</b>${x.share?` · quota ${x.share.pct}% di ${esc(x.payer.nome)}`:''}</a><div class="muted" style="font-size:.85rem">del ${fmtD(x.date)}${g>0?` · da ${g} ${g===1?'giorno':'giorni'}`:''} · ${last?`inviata ${last.via==='telegram'?'su Telegram':last.via==='email'?'per email':'in PDF'} il ${fmtD(last.date)}`:'<b>non ancora inviata</b>'}</div></div><span class="num">${euro(x.tot)}</span><button type="button" class="btn small primary" data-act="pfPay" data-id="${x.id}">Pagata: emetti fattura</button></li>`}).join('')}</ul></section>`:''}
   <section class="panel"><header><h2>Prestazioni da fatturare</h2><span class="muted" style="font-size:.85rem">Le assenze non disdettate sono fatturabili${pfs.length?' · quelle in pre-fattura sono qui sopra':''}</span></header>
-    ${Object.keys(byP).length?`<ul class="list">${Object.entries(byP).map(([pid,as])=>{const p=pat(pid);const c=calcInv(as.map(a=>lineOf(a,DB.me)),DB.me.cassa);return `<li style="${sCol(as[0].studioId)};flex-wrap:wrap"><span class="dot"></span><div class="grow"><b>${esc(full(p))}</b><div class="muted" style="font-size:.85rem">${as.length} ${as.length>1?'prestazioni':'prestazione'} · ${esc(studio(as[0].studioId).nome)} · dal ${fmtD(as[0].date)}</div></div><span class="num">${euro(c.tot)}</span><button class="btn small" data-act="newInv" data-p="${pid}" data-v="pf">Pre-fattura</button><button class="btn small primary" data-act="newInv" data-p="${pid}">Emetti</button>
+    ${Object.keys(byP).length?`<ul class="list">${Object.entries(byP).map(([pid,as])=>{const p=pat(pid);const c=calcInv(as.map(a=>lineOf(a,DB.me)),cassaAt(DB.me,T).cassa);return `<li style="${sCol(as[0].studioId)};flex-wrap:wrap"><span class="dot"></span><div class="grow"><b>${esc(full(p))}</b><div class="muted" style="font-size:.85rem">${as.length} ${as.length>1?'prestazioni':'prestazione'} · ${esc(studio(as[0].studioId).nome)} · dal ${fmtD(as[0].date)}</div></div><span class="num">${euro(c.tot)}</span><button class="btn small" data-act="newInv" data-p="${pid}" data-v="pf">Pre-fattura</button><button class="btn small primary" data-act="newInv" data-p="${pid}">Emetti</button>
       <details class="ubd"><summary>Vedi le prestazioni</summary><ul>${as.map(a=>`<li><span>${cap(fmtLong(a.date))} · ${a.start} · ${a.type}${a.status==='assente'?' · <span class="chip warn">Assente</span>':''}</span><span class="num">${euro(priceOf(a,DB.me))}</span><button type="button" class="btn small" data-act="noBill" data-id="${a.id}">Non fatturare</button></li>`).join('')}</ul></details></li>`}).join('')}</ul>`:'<p class="empty">Tutte le prestazioni svolte sono fatturate.</p>'}
   </section>
   ${(()=>{const nb=DB.appts.filter(a=>resa(a)&&!a.invoiceId&&a.date<=T&&inStudio(a)&&noBillWhy(a)).sort((a,b)=>b.date.localeCompare(a.date));if(!nb.length)return'';const sh=S.nbAll?nb:nb.slice(0,8);
@@ -1462,7 +1466,7 @@ function vProfile(){
     <dt>Professione</dt><dd>${P_().label}</dd><dt>Qualifica</dt><dd>${esc(m.qualifica)||'—'}</dd><dt>Iscrizione</dt><dd>${esc(m.albo)||'—'}</dd><dt>Indirizzo</dt><dd>${esc(addrOf(m))||'<span class="chip warn">Da inserire per le fatture</span>'}</dd><dt>Cellulare</dt><dd>${esc(m.tel)||'—'}</dd>
     <dt>P. IVA</dt><dd class="mono">${esc(m.piva)||'—'}</dd><dt>IBAN</dt><dd class="mono">${m.iban?esc(m.iban.replace(/(.{4})/g,'$1 ').trim()):'<span class="muted">— (serve per la pre-fattura)</span>'}</dd><dt>Regime</dt><dd>${cap(m.regime)}</dd>
     <dt>Tariffa seduta</dt><dd>${euro(m.tariffa)}</dd><dt>Tariffa valutazione</dt><dd>${euro(m.tariffaVal)}</dd>
-    <dt>Rivalsa</dt><dd>${esc(m.cassaNome)} (${m.cassa}%)</dd><dt>Prestazione in fattura</dt><dd>${esc(m.prest)}</dd><dt>Email di accesso</dt><dd><span class="mono">${esc(USERNAME)}</span> ${isEmail(USERNAME)?'':'<span class="chip warn">Da aggiornare</span>'} <button type="button" class="linkbtn" data-act="editLogin">Cambia</button></dd></dl></div></section>
+    <dt>Rivalsa</dt><dd>${(()=>{const k=cassaAt(m,T);return `${esc(k.cassaNome)} (${k.cassa}%)${isEnpap(m)&&T<ENPAP_4_DAL?' · <span class="muted small">dal 1° gennaio 2027 passa al 4% in automatico</span>':''}`})()}</dd><dt>Prestazione in fattura</dt><dd>${esc(m.prest)}</dd><dt>Email di accesso</dt><dd><span class="mono">${esc(USERNAME)}</span> ${isEmail(USERNAME)?'':'<span class="chip warn">Da aggiornare</span>'} <button type="button" class="linkbtn" data-act="editLogin">Cambia</button></dd></dl></div></section>
   <section class="panel"><header><h2>Cambia password</h2></header><form class="body" data-form="pw" style="display:flex;flex-direction:column;gap:12px">
     <label class="fl" for="pwCur">Password attuale<input type="password" id="pwCur" name="cur" autocomplete="current-password" required></label>
     <label class="fl" for="pwN1">Nuova password<input type="password" id="pwN1" name="n1" autocomplete="new-password" required></label>
@@ -2096,12 +2100,12 @@ function invForm(pid,io={}){
   const extras=()=>[...document.querySelectorAll('#xRows .xrow')].map(r=>{const d=r.querySelector('[name=xd]').value.trim(),q=Math.max(1,Math.round(+r.querySelector('[name=xq]').value||1)),u=+r.querySelector('[name=xp]').value||0;
     return {desc:q>1?`${d} (n. ${q} × ${euro(u)})`:d,amount:r2(q*u),qty:q,unit:u,ok:!!d&&u>0,empty:!d&&!u}});
   const recalc=()=>{const ids=[...document.querySelectorAll('[name=sel]:checked')].map(i=>i.value);
-    const lines=as.filter(a=>ids.includes(a.id)).map(lineFor).concat(extras().filter(x=>x.ok));const c=calcInv(lines,DB.me.cassa);
+    const lines=as.filter(a=>ids.includes(a.id)).map(lineFor).concat(extras().filter(x=>x.ok));const ckD=cassaAt(DB.me,($('#iDate')&&$('#iDate').value)||T);const c=calcInv(lines,ckD.cassa);
     const sp=$('#iSplit');if(sp){const two=sp.value==='2';$('#iPctw').hidden=!two;$('#iP2w').hidden=!two;const info=$('#iSplitInfo');info.hidden=!two;
-      if(two){const pc=Math.min(99,Math.max(1,Math.round(+$('#iPct').value||50)));const c1=calcInv(shareLines(lines,pc,1),DB.me.cassa),c2=calcInv(shareLines(lines,100-pc,2),DB.me.cassa);
+      if(two){const pc=Math.min(99,Math.max(1,Math.round(+$('#iPct').value||50)));const c1=calcInv(shareLines(lines,pc,1),ckD.cassa),c2=calcInv(shareLines(lines,100-pc,2),ckD.cassa);
         const n1=(payerByKey(p,$('#iP1').value)||{}).nome,n2=(payerByKey(p,$('#iP2').value)||{}).nome;
         info.innerHTML=`Verranno creati <b>due documenti</b>: ${esc(n1||'')} ${pc}% = <b>${euro(c1.tot)}</b> · ${esc(n2||'')} ${100-pc}% = <b>${euro(c2.tot)}</b>${c1.bollo||c2.bollo?' (il bollo si calcola su ciascuno)':''}. Entrambi intestati a ${esc(full(p))}, con l’indicazione di chi paga e della quota.`}}
-    $('#iCalc').innerHTML=`<tr><td>Compenso${lines.length?` · ${lines.length} ${lines.length>1?'prestazioni':'prestazione'}`:''}</td><td class="r num">${euro(c.imp)}</td></tr><tr><td>${esc(DB.me.cassaNome)}</td><td class="r num">${euro(c.contr)}</td></tr><tr><td>Marca da bollo${c.bollo?'':' (non dovuta fino a € 77,47)'}</td><td class="r num">${euro(c.bollo)}</td></tr><tr class="tot"><td>Totale</td><td class="r num">${euro(c.tot)}</td></tr>`};
+    $('#iCalc').innerHTML=`<tr><td>Compenso${lines.length?` · ${lines.length} ${lines.length>1?'prestazioni':'prestazione'}`:''}</td><td class="r num">${euro(c.imp)}</td></tr><tr><td>${esc(ckD.cassaNome)}</td><td class="r num">${euro(c.contr)}</td></tr><tr><td>Marca da bollo${c.bollo?'':' (non dovuta fino a € 77,47)'}</td><td class="r num">${euro(c.bollo)}</td></tr><tr class="tot"><td>Totale</td><td class="r num">${euro(c.tot)}</td></tr>`};
   modal(`${epf?'Modifica la pre-fattura':einv?`Rifai la fattura ${esc(einv.num)}`:asPf?'Nuova pre-fattura':'Nuova fattura'} · ${esc(full(p))}`,`${einv?`<p class="callout" style="margin:0">Correggi sedute, importi o chi paga. Salvando, la fattura n. ${esc(einv.num)}${epart?` e l’altra quota (n. ${esc(epart.num)})`:''} ${epart?'vengono annullate':'viene annullata'} con una <b>nota di credito</b> e si emette la fattura corretta con un nuovo numero.</p>
       <label class="fl">Motivo della correzione<select name="reason">${['Errore negli importi','Prestazioni sbagliate','Intestatario sbagliato','Altro'].map(m=>opt(m,m,'Errore negli importi')).join('')}</select></label>`:''}${epf?'<p class="callout" style="margin:0">La pre-fattura non ha valore fiscale: puoi cambiarla liberamente. Dopo averla salvata, <b>inviala di nuovo</b> al paziente.</p>':''}${!epf&&!einv&&asPf?'<p class="callout" style="margin:0">La <b>pre-fattura</b> è un avviso di pagamento <b>senza numero e senza valore fiscale</b>. La mandi al paziente; quando paga, la trasformi in fattura con un clic.</p>':''}<div class="eyebrow">Sedute da fatturare</div>
     <div>${as.map(a=>`<label class="check"><input type="checkbox" name="sel" value="${a.id}" ${(epf||einv)?(inEdit.has(a.id)?'checked':''):pfOf(a)?'':'checked'}><span class="grow">${esc(lineOf(a,DB.me).desc)}<br><span class="muted small">${esc(studio(a.studioId).nome)}${pfOf(a)&&!(epf&&inEdit.has(a.id))?` · <b>nella pre-fattura del ${fmtD(pfOf(a).date)}</b>`:''}</span></span><input class="amt" type="number" name="amt" data-id="${a.id}" min="0" step="0.5" value="${prevAmt[a.id]!=null?prevAmt[a.id]:priceOf(a,DB.me)}" aria-label="Importo" title="Importo: puoi correggerlo"></label>`).join('')||'<p class="muted small" style="margin:4px 0">Nessuna seduta svolta da fatturare.</p>'}</div>
@@ -2147,7 +2151,7 @@ function invForm(pid,io={}){
       if(first&&first.payer&&k(first.payer))$('#iP1').value=k(first.payer);if(second&&second.payer&&k(second.payer))$('#iP2').value=k(second.payer);$('#iPct').value=first.share?first.share.pct:50}
     else if(k(src.payer))$('#iP1').value=k(src.payer)}}
   const sh=$('#mform'); // il form viene ricreato a ogni apertura: niente ascoltatori duplicati
-  sh.addEventListener('change',e=>{if(['sel','split','pay1','pay2'].includes(e.target.name))recalc()});
+  sh.addEventListener('change',e=>{if(['sel','split','pay1','pay2','date'].includes(e.target.name))recalc()});
   sh.addEventListener('input',e=>{if(e.target.name==='pct'||e.target.name==='amt')recalc()});
   sh.addEventListener('input',e=>{if(['xd','xq','xp'].includes(e.target.name))recalc()});
   sh.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;
@@ -2212,21 +2216,22 @@ function pfLines(x){const ok=x.apptIds.map(id=>DB.appts.find(a=>a.id===id)).filt
   let lines=ok.map(a=>x.snap&&x.snap[a.id]||lineOf(a,DB.me)).concat(x.extra||[]);if(x.share)lines=shareLines(lines,x.share.pct,x.share.part);
   return {appts:ok,lines,lost:x.apptIds.length-ok.length}}
 const pfPartner=x=>x.group?(DB.prefatture||[]).find(y=>y.group===x.group&&y.id!==x.id):null;
-function pfRecalc(x){const {lines}=pfLines(x);x.tot=calcInv(lines,DB.me.cassa).tot;if(!lines.length&&x.status==='aperta'){x.status='annullata';x.closed=T}}
+function pfRecalc(x){const {lines}=pfLines(x);x.tot=calcInv(lines,cassaAt(DB.me,x.date).cassa).tot;if(!lines.length&&x.status==='aperta'){x.status='annullata';x.closed=T}}
 // dopo una fattura emessa direttamente: le pre-fatture che la riguardano si chiudono o si accorciano
 function pfAfterInvoice(inv){(DB.prefatture||[]).filter(x=>x.status==='aperta'&&x.patientId===inv.patientId).forEach(x=>{
   const ids=new Set(inv.lines.map(l=>l.apptId).filter(Boolean));if(!x.apptIds.some(id=>ids.has(id)))return;
   x.apptIds=x.apptIds.filter(id=>!ids.has(id));if(!x.apptIds.length){x.status='fatturata';x.invoiceId=inv.id;x.closed=T}else pfRecalc(x)})}
 function pfBody(x){const p=pat(x.patientId),{lines}=pfLines(x);return {patientId:p.id,studioId:x.studioId,lines:lines.map(l=>({desc:l.desc,amount:l.amount})),date:x.date,causale:x.causale+(x.share?` (quota ${x.share.pct}%)`:''),payer:x.payer||null,share:x.share?{pct:x.share.pct,other:x.share.other}:null}}
 function pfDetail(id,fresh){
-  const x=(DB.prefatture||[]).find(y=>y.id===id);if(!x)return;const p=pat(x.patientId);const {lines,lost}=pfLines(x);const c=calcInv(lines,DB.me.cassa);
+  const x=(DB.prefatture||[]).find(y=>y.id===id);if(!x)return;const p=pat(x.patientId);const {lines,lost}=pfLines(x);const ckP=cassaAt(DB.me,x.date);const c=calcInv(lines,ckP.cassa);
   const inv=x.invoiceId&&DB.invoices.find(i=>i.id===x.invoiceId);
   modal(`Pre-fattura · ${esc(full(p))}`,`${x.replaces&&x.status==='aperta'?`<p class="callout" style="margin:0">Modificata: sostituisce la pre-fattura del ${fmtD(x.replaces)}. ${(x.sent||[]).length?'':'<b>Inviala di nuovo</b> al paziente.'}</p>`:''}${x.status!=='aperta'?`<p class="callout" style="margin:0">${x.status==='fatturata'?`Pagata e trasformata nella fattura ${inv?`<a href="#" data-act="inv" data-id="${inv.id}">n. ${esc(inv.num)}</a>`:''}`:x.status==='sostituita'?'Sostituita da una versione corretta':'Pre-fattura annullata'}${x.closed?' il '+fmtD(x.closed):''}.</p>`:''}
     ${lost&&x.status==='aperta'?`<p class="callout warn" style="margin:0">${lost===1?'Una seduta non è più':lost+' sedute non sono più'} da fatturare (disdetta, eliminata o già fatturata): il totale è stato aggiornato.</p>`:''}
     ${x.share?`<p class="muted small" style="margin:0">Spesa divisa: questa è la quota di <b>${esc(x.payer.nome)}</b> (${x.share.pct}%). ${(()=>{const y=pfPartner(x);return y?`L’altra quota (${esc(y.payer.nome)}, ${y.share.pct}%) è <a href="#" data-act="pf" data-id="${y.id}">qui</a>${y.status!=='aperta'?' · '+(y.status==='fatturata'?'già pagata':'annullata'):''}.`:''})()}</p>`:''}
+    ${x.status==='aperta'&&isEnpap(DB.me)&&x.date<ENPAP_4_DAL?'<p class="muted small" style="margin:0">Se la fattura viene emessa dal 1° gennaio 2027, il contributo integrativo ENPAP sarà del 4% e il totale cambierà leggermente: l’app lo ricalcola da sola.</p>':''}
     <div class="inv"><div class="top"><div><div class="eyebrow">Pre-fattura · senza valore fiscale</div><b>${esc(full(p))}</b>${x.payer?`<br><span class="muted small">${esc(payerTxt(x))}</span>`:''}</div><div style="text-align:right"><span class="muted">del ${fmtD(x.date)}</span></div></div>
     <table><tbody>${lines.map(l=>`<tr><td>${esc(l.desc)}</td><td class="r num">${euro(l.amount)}</td></tr>`).join('')}
-      <tr><td>${esc(DB.me.cassaNome)}</td><td class="r num">${euro(c.contr)}</td></tr>${c.bollo?`<tr><td>Rimborso marca da bollo</td><td class="r num">${euro(c.bollo)}</td></tr>`:''}
+      <tr><td>${esc(ckP.cassaNome)}</td><td class="r num">${euro(c.contr)}</td></tr>${c.bollo?`<tr><td>Rimborso marca da bollo</td><td class="r num">${euro(c.bollo)}</td></tr>`:''}
       <tr class="tot"><td>Totale da pagare</td><td class="r num">${euro(c.tot)}</td></tr></tbody></table>
     ${DB.me.iban?`<p class="muted small" style="margin:0">Bonifico a ${esc(DB.me.ibanNome||[DB.me.nome,DB.me.cognome].filter(Boolean).join(' '))} · IBAN <span class="mono">${esc(DB.me.iban.replace(/(.{4})/g,'$1 ').trim())}</span> · causale «${esc(x.causale)}»</p>`:'<p class="muted small" style="margin:0">Aggiungi l’IBAN in Profilo → Dati professionali: comparirà nella pre-fattura.</p>'}</div>
     ${(x.sent||[]).length?`<p class="muted small" style="margin:0">Inviata: ${x.sent.map(z=>`${z.via==='telegram'?'su Telegram':z.via==='email'?'per email':'in PDF'} il ${fmtD(z.date)}`).join(' · ')}</p>`:fresh?'<p class="muted small" style="margin:0">Non ancora inviata: scaricala in PDF o mandala su Telegram.</p>':''}`,
@@ -2271,7 +2276,9 @@ function pfPayForm(id){
   const x=DB.prefatture.find(y=>y.id===id),p=pat(x.patientId);const {appts,lines}=pfLines(x);
   if(!lines.length){toast('La pre-fattura non contiene più prestazioni da fatturare');return}
   const last=DB.invoices.filter(i=>i.date.slice(0,4)===T.slice(0,4)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const ckNow=cassaAt(DB.me,T),ckOld=cassaAt(DB.me,x.date),totNow=calcInv(x.share?lines:lines,ckNow.cassa).tot;
   modal(`Pagamento ricevuto · ${esc(full(p))}`,`<p style="margin:0">Viene emessa la <b>fattura</b> con le stesse righe della pre-fattura del ${fmtD(x.date)} (${euro(x.tot)}) e segnata come pagata.</p>
+    ${ckNow.cassa!==ckOld.cassa?`<p class="callout warn" style="margin:0">Dal 1° gennaio 2027 il contributo integrativo ENPAP è al <b>${ckNow.cassa}%</b>: la fattura emessa oggi è di <b>${euro(totNow)}</b> invece di ${euro(x.tot)}. Se il paziente ha già pagato l’importo della pre-fattura, chiarisci con il commercialista come regolare la differenza.</p>`:''}
     <div class="fgrid"><label>Data del pagamento<input type="date" name="paidDate" value="${T}" min="${x.date}" max="${T}"></label>
     <label>Modalità<select name="trac">${opt('si','Tracciabile (bonifico, carta, bancomat)','si')}${opt('no','Contanti','si')}</select></label>
     <label>Data della fattura<input type="date" name="date" value="${T}" ${last?`min="${last.date}"`:''} max="${T}"></label></div>

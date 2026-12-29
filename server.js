@@ -545,6 +545,7 @@ function validDoc(x) {
   for (const k of ['studi', 'patients', 'appts', 'notes', 'tests', 'invoices']) if (!Array.isArray(x[k])) return false;
   if (x.pers !== undefined && !Array.isArray(x.pers)) return false;
   if (x.credits !== undefined && !Array.isArray(x.credits)) return false;
+  if (x.prefatture !== undefined && !Array.isArray(x.prefatture)) return false;
   return x.studi.length > 0;
 }
 /* ---------------- file statici ---------------- */
@@ -590,7 +591,10 @@ function buildProforma(data, b) {
   const cassa = Number(me.cassa) || 0;
   const imp = r2(lines.reduce((s, l) => s + l.amount, 0)), contr = r2(imp * cassa / 100), sub = r2(imp + contr), bollo = sub > 77.47 ? 2 : 0;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : new Date().toISOString().slice(0, 10);
-  const inv = { patientId: p.id, studioId: (data.studi || []).some(s => s.id === b.studioId) ? b.studioId : p.studioId, date, lines, imp, contr, bollo, tot: r2(sub + bollo), cassa, cassaNome: me.cassaNome, regime: me.regime, ts: !(p.consensi && p.consensi.ts === 'opposizione'), causale: String(b.causale || '').slice(0, 140) };
+  const txt = (v, n) => String(v || '').slice(0, n).trim();
+  const payer = b.payer && typeof b.payer === 'object' && txt(b.payer.nome, 120) ? { nome: txt(b.payer.nome, 120), cf: txt(b.payer.cf, 16).toUpperCase(), rel: txt(b.payer.rel, 40) } : null;
+  const pct = b.share && Number(b.share.pct), share = pct >= 1 && pct <= 99 ? { pct: Math.round(pct), other: txt(b.share.other, 120) } : null;
+  const inv = { ...(payer ? { payer } : {}), ...(share ? { share } : {}), patientId: p.id, studioId: (data.studi || []).some(s => s.id === b.studioId) ? b.studioId : p.studioId, date, lines, imp, contr, bollo, tot: r2(sub + bollo), cassa, cassaNome: me.cassaNome, regime: me.regime, ts: !(p.consensi && p.consensi.ts === 'opposizione'), causale: String(b.causale || '').slice(0, 140) };
   const lj = q.getMeta.get('logo_jpg');
   const pdf = invoicePdf(data, inv, lj ? Buffer.from(lj.value, 'base64') : null, { proforma: true });
   const filename = `Prefattura-${date}-${String(p.cognome || '').replace(/[^A-Za-z0-9]/g, '')}.pdf`;

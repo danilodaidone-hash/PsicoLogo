@@ -83,6 +83,7 @@ const age = s => { if (!s) return 99; const b = new Date(s), t = new Date(); let
 // Fattura sanitaria in PDF a partire dai dati dell'app
 function invoicePdf(data, inv, logoJpeg, opt = {}) {
   const pf = !!opt.proforma, nc = !!opt.credit;
+  const shareNote = inv.share ? ` Spesa ripartita: quota del ${inv.share.pct}% a carico di ${inv.payer ? inv.payer.nome : ''}; il restante ${100 - inv.share.pct}% è a carico di ${inv.share.other || 'altra persona'}${inv.share.partnerNum ? ' (fattura n. ' + inv.share.partnerNum + ')' : ''}.` : '';
   const me = data.me || {}, p = (data.patients || []).find(x => x.id === inv.patientId) || {}, st = (data.studi || []).find(x => x.id === inv.studioId) || {};
   const online = (inv.lines || []).some(l => { const a = (data.appts || []).find(x => x.id === l.apptId); return a && a.online; });
   const legal = pf ? 'Documento non valido ai fini fiscali. La fattura sarà emessa al ricevimento del pagamento.' : ((inv.regime === 'forfettario'
@@ -124,7 +125,8 @@ function invoicePdf(data, inv, logoJpeg, opt = {}) {
   pg.text(L, y, `${p.nome || ''} ${p.cognome || ''}`.trim(), { size: 11, font: 'F2' }); y -= 14;
   if (toAddr) { y = pg.wrap(L, y, toAddr, 300, { size: 9.5, gray: 0.3 }); }
   if (p.cf) { pg.text(L, y, 'C.F. ' + p.cf, { size: 9.5, gray: 0.3 }); y -= 13; }
-  if (age(p.nascita) < 18 && p.tutori && p.tutori[0]) { pg.text(L, y, 'Pagamento a cura di ' + p.tutori[0].nome, { size: 9.5, gray: 0.3 }); y -= 13; }
+  if (inv.payer && inv.payer.nome) { y = pg.wrap(L, y, `Pagamento a cura di ${inv.payer.nome}${inv.payer.cf ? ' (C.F. ' + inv.payer.cf + ')' : ''}${inv.share ? ' – quota del ' + inv.share.pct + '%' : ''}`, 330, { size: 9.5, gray: 0.3 }); }
+  else if (age(p.nascita) < 18 && p.tutori && p.tutori[0]) { pg.text(L, y, 'Pagamento a cura di ' + p.tutori[0].nome, { size: 9.5, gray: 0.3 }); y -= 13; }
   // righe
   y -= 18;
   pg.rect(L, y - 6, R - L, 20, 0.94);
@@ -147,7 +149,7 @@ function invoicePdf(data, inv, logoJpeg, opt = {}) {
     pg.text(L, y, 'IBAN ' + String(me.iban).replace(/(.{4})/g, '$1 ').trim(), { size: 11, font: 'F2' }); y -= 15;
     y = pg.wrap(L, y, 'Causale: ' + (inv.causale || 'Saldo prestazioni'), R - L, { size: 10, gray: 0.3 }); y -= 12;
   }
-  y = pg.wrap(L, y, legal, R - L, { size: 8.5, gray: 0.35 });
+  y = pg.wrap(L, y, legal + shareNote, R - L, { size: 8.5, gray: 0.35 });
   if (!pf) pg.text(L, 40, (nc ? 'Nota di credito' : 'Fattura') + ' emessa in formato cartaceo/PDF: per le prestazioni sanitarie rese a persone fisiche non si emette la fattura elettronica.', { size: 7, gray: 0.55 });
   return build([pg], image);
 }

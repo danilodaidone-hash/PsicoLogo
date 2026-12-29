@@ -588,13 +588,16 @@ function buildProforma(data, b) {
     .filter(l => l.desc && Number.isFinite(l.amount) && l.amount >= 0 && l.amount <= 100000);
   if (!lines.length) return { error: 'Nessuna prestazione nella pre-fattura' };
   const r2 = n => Math.round(n * 100) / 100;
-  const cassa = Number(me.cassa) || 0;
+  const date0 = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : new Date().toISOString().slice(0, 10);
+  // ENPAP: 2% fino al 2026, 4% dal 1° gennaio 2027
+  const enpap = /ENPAP/i.test(me.cassaNome || ''), cassa = enpap ? (date0 >= '2027-01-01' ? 4 : 2) : (Number(me.cassa) || 0);
+  const cassaNome = enpap ? `Contributo integrativo ENPAP ${cassa}%` : me.cassaNome;
   const imp = r2(lines.reduce((s, l) => s + l.amount, 0)), contr = r2(imp * cassa / 100), sub = r2(imp + contr), bollo = sub > 77.47 ? 2 : 0;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : new Date().toISOString().slice(0, 10);
   const txt = (v, n) => String(v || '').slice(0, n).trim();
   const payer = b.payer && typeof b.payer === 'object' && txt(b.payer.nome, 120) ? { nome: txt(b.payer.nome, 120), cf: txt(b.payer.cf, 16).toUpperCase(), rel: txt(b.payer.rel, 40) } : null;
   const pct = b.share && Number(b.share.pct), share = pct >= 1 && pct <= 99 ? { pct: Math.round(pct), other: txt(b.share.other, 120) } : null;
-  const inv = { ...(payer ? { payer } : {}), ...(share ? { share } : {}), patientId: p.id, studioId: (data.studi || []).some(s => s.id === b.studioId) ? b.studioId : p.studioId, date, lines, imp, contr, bollo, tot: r2(sub + bollo), cassa, cassaNome: me.cassaNome, regime: me.regime, ts: !(p.consensi && p.consensi.ts === 'opposizione'), causale: String(b.causale || '').slice(0, 140) };
+  const inv = { ...(payer ? { payer } : {}), ...(share ? { share } : {}), patientId: p.id, studioId: (data.studi || []).some(s => s.id === b.studioId) ? b.studioId : p.studioId, date, lines, imp, contr, bollo, tot: r2(sub + bollo), cassa, cassaNome, regime: me.regime, ts: !(p.consensi && p.consensi.ts === 'opposizione'), causale: String(b.causale || '').slice(0, 140) };
   const lj = q.getMeta.get('logo_jpg');
   const pdf = invoicePdf(data, inv, lj ? Buffer.from(lj.value, 'base64') : null, { proforma: true });
   const filename = `Prefattura-${date}-${String(p.cognome || '').replace(/[^A-Za-z0-9]/g, '')}.pdf`;

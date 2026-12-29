@@ -1016,6 +1016,8 @@ const safeLink=u=>/^https:\/\/[^\s"'<>]+$/i.test(u||'')?u:'';
 const apptLink=a=>a.online?safeLink(a.link||studio(a.studioId).link):'';
 // "Svolta o assente" = prestazione resa; "billable" = da mettere in fattura (esclude quelle segnate come non da fatturare, sull'appuntamento o sul paziente)
 const resa=a=>a.status==='svolto'||a.status==='assente';
+// seduta bloccata: fatturata, anche solo per una delle due quote di una spesa divisa
+const locked=a=>!!(a.invoiceId||(a.invoiceIds||[]).length);
 // pre-fattura aperta che contiene questa seduta (se c'è)
 const pfOf=a=>a&&a.pfId?(DB.prefatture||[]).find(x=>(x.id===a.pfId||x.group===a.pfId)&&x.status==='aperta')||null:null;
 const noBillWhy=a=>a.invoiceId?'':(a.noBill||((pat(a.patientId)||{}).noBill)||'');
@@ -1232,7 +1234,7 @@ function tCons(p){
 function tAppts(p){
   const as=DB.appts.filter(a=>a.patientId===p.id).sort((a,b)=>(b.date+b.start).localeCompare(a.date+a.start));
   return `<header><h2>Appuntamenti</h2><button class="btn small" data-act="newAppt" data-p="${p.id}">Prenota</button></header><div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Ora</th><th>Tipo</th><th>Studio</th><th>Stato</th><th>Fattura</th></tr></thead><tbody>
-  ${as.map(a=>`<tr class="click" data-act="appt" data-id="${a.id}"><td>${fmtLong(a.date)}</td><td class="num">${a.start}</td><td>${a.type}</td><td>${esc(studio(a.studioId).nome)}</td><td>${stChip(a.status)} ${tgLabel(a)}</td><td>${a.invoiceId?`<span class="mono">${DB.invoices.find(i=>i.id===a.invoiceId).num}</span>`:billable(a)&&a.date<=T?'<span class="chip warn">Da fatturare</span>':nbTag(a)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nessun appuntamento.</td></tr>'}
+  ${as.map(a=>`<tr class="click" data-act="appt" data-id="${a.id}"><td>${fmtLong(a.date)}</td><td class="num">${a.start}</td><td>${a.type}</td><td>${esc(studio(a.studioId).nome)}</td><td>${stChip(a.status)} ${tgLabel(a)}</td><td>${a.invoiceId?`<span class="mono">${DB.invoices.find(i=>i.id===a.invoiceId).num}</span>`:(a.invoiceIds||[]).length?'<span class="chip">Fatturata in parte</span>':billable(a)&&a.date<=T?'<span class="chip warn">Da fatturare</span>':nbTag(a)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nessun appuntamento.</td></tr>'}
   </tbody></table></div>`;
 }
 function tInv(p){
@@ -1984,15 +1986,15 @@ function apptDetail(id){
   const a=DB.appts.find(x=>x.id===id),p=pat(a.patientId);
   const note=DB.notes.find(n=>n.apptId===a.id);
   modal(esc(full(p)),`<dl class="kv"><dt>Quando</dt><dd>${fmtLong(a.date)}, ${a.start}–${hhmm(toMin(a.start)+a.dur)}</dd><dt>Tipo</dt><dd>${a.type}</dd><dt>Studio</dt><dd>${esc(studio(a.studioId).nome)}</dd><dt>Modalità</dt><dd>${a.online?`Online (videochiamata)${apptLink(a)?` · <a href="${esc(apptLink(a))}" target="_blank" rel="noopener">Apri la videochiamata</a>`:' · <span class="muted">nessun link indicato</span>'}`:'In studio'}</dd><dt>Tariffa</dt><dd>${euro(priceOf(a,DB.me))}</dd>${TG.configured&&p.consensi.telegram?`<dt>Telegram</dt><dd>${tgLabel(a)||'<span class="muted">Promemoria non ancora inviato</span>'}${TG.sent[a.id]&&TG.sent[a.id].second?' <span class="muted small">· secondo promemoria inviato</span>':''}${tgCanSend(a)?` <button type="button" class="linkbtn" data-act="tgSend" data-id="${a.id}">Invia ${TG.sent[a.id]?'di nuovo':'ora'}</button>`:TG.links[p.id]?'':' <span class="muted small">· il paziente non ha collegato Telegram</span>'}</dd>`:''}${a.invoiceId?`<dt>Fattura</dt><dd class="mono">${DB.invoices.find(i=>i.id===a.invoiceId).num}</dd>`:''}</dl>
-    <label class="fl">Stato<select name="status" id="dStatus" ${a.invoiceId?'disabled':''}>${Object.entries(STATI).map(([k,[l]])=>opt(k,l,a.status)).join('')}</select></label>
-    ${a.invoiceId?'':p.noBill?`<p class="muted small" style="margin:0">Non da fatturare: per questo paziente è impostato «${esc(p.noBill)}» (scheda paziente → Modifica).</p>`:`<label class="fl">Fatturazione<select name="nb" id="dNb">${nbOpts(a.noBill||'')}</select></label>`}
+    <label class="fl">Stato<select name="status" id="dStatus" ${locked(a)?'disabled':''}>${Object.entries(STATI).map(([k,[l]])=>opt(k,l,a.status)).join('')}</select></label>
+    ${locked(a)?'':p.noBill?`<p class="muted small" style="margin:0">Non da fatturare: per questo paziente è impostato «${esc(p.noBill)}» (scheda paziente → Modifica).</p>`:`<label class="fl">Fatturazione<select name="nb" id="dNb">${nbOpts(a.noBill||'')}</select></label>`}
     ${note?`<div><div class="eyebrow">Nota di seduta</div><p style="margin:4px 0 0">${esc(note.text)}</p></div>`:''}`,
-    `${!a.invoiceId?`<button type="button" class="btn danger" data-act="delAppt" data-id="${a.id}">Elimina</button>`:''}${!a.invoiceId?`<button type="button" class="btn" data-act="editAppt" data-id="${a.id}">Modifica</button>`:''}<button type="button" class="btn" data-act="openPt" data-id="${p.id}">Scheda paziente</button>${a.status==='svolto'&&!note?`<button type="button" class="btn" data-act="note" data-id="${a.id}">Scrivi nota</button>`:''}<button class="btn primary">Salva</button>`,
-    f=>{if(f.status)a.status=f.status;if('nb' in f&&!a.invoiceId){if(f.nb)a.noBill=f.nb;else delete a.noBill}toast('Appuntamento aggiornato')});
+    `${!locked(a)?`<button type="button" class="btn danger" data-act="delAppt" data-id="${a.id}">Elimina</button>`:''}${!locked(a)?`<button type="button" class="btn" data-act="editAppt" data-id="${a.id}">Modifica</button>`:''}<button type="button" class="btn" data-act="openPt" data-id="${p.id}">Scheda paziente</button>${a.status==='svolto'&&!note?`<button type="button" class="btn" data-act="note" data-id="${a.id}">Scrivi nota</button>`:''}<button class="btn primary">Salva</button>`,
+    f=>{if(f.status)a.status=f.status;if('nb' in f&&!locked(a)){if(f.nb)a.noBill=f.nb;else delete a.noBill}toast('Appuntamento aggiornato')});
 }
 function apptEditForm(id){
   const a=DB.appts.find(x=>x.id===id),p=pat(a.patientId);
-  if(a.invoiceId){toast('Appuntamento già fatturato: non si può modificare');return}
+  if(locked(a)){toast('Appuntamento già fatturato (anche solo in parte): non si può modificare');return}
   // appuntamenti successivi della stessa serie: stesso paziente, stesso giorno della settimana e stessa ora
   const series=DB.appts.filter(x=>x.patientId===a.patientId&&x.id!==a.id&&x.status==='prenotato'&&!x.invoiceId&&x.date>a.date&&x.start===a.start&&wd(x.date)===wd(a.date));
   const studiOpts=DB.studi.filter(s=>s.attivo!==false||s.id===a.studioId);
@@ -2455,7 +2457,7 @@ document.addEventListener('click',e=>{
     case 'delPersSerie':{const x=DB.pers.find(y=>y.id===id);if(!x)break;const n0=DB.pers.length;DB.pers=DB.pers.filter(y=>!(y.id===id||(y.serie===x.serie&&y.date>x.date)));save();close();render();toast(`${n0-DB.pers.length} impegni eliminati`);break}
     case 'apptToPers':{const g=n=>{const q=$('#sheet [name='+n+']');return q?q.value:''};persForm({date:g('date'),start:g('start')});break}
     case 'persToAppt':{const g=n=>{const q=$('#sheet [name='+n+']');return q?q.value:''};apptForm({date:g('date')||T,start:g('start')||'15:00'});break}
-    case 'delAppt':DB.appts=DB.appts.filter(a=>a.id!==id);save();close();render();toast('Appuntamento eliminato');break;
+    case 'delAppt':{const x=DB.appts.find(a=>a.id===id);if(x&&locked(x)){toast('Appuntamento già fatturato: non si può eliminare');break}}DB.appts=DB.appts.filter(a=>a.id!==id);save();close();render();toast('Appuntamento eliminato');break;
     case 'status':{const a=DB.appts.find(x=>x.id===id);a.status=el.dataset.v;save();render();toast(`Segnato come ${STATI[a.status][0].toLowerCase()}`);break}
     case 'wk':S.week=el.dataset.v==='0'?0:S.week+ +el.dataset.v;S.day=null;render();break;
     case 'day':S.day=el.dataset.v;render();break;
